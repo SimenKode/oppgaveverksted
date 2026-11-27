@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import type { Draft } from 'immer'
 import type {
   ClassificationPart,
@@ -113,7 +114,7 @@ function McqEditor({ part, patch }: { part: McqPart; patch: Patch<McqPart> }) {
               Riktig
             </label>
             <div className="grow">
-              <GrowText className="option-text" value={o.text} placeholder="Alternativ" onChange={(v) => patch((p) => void (p.options[i].text = v))} />
+              <RichText compact value={o.text} placeholder="Alternativ" onChange={(v) => patch((p) => void (p.options[i].text = v))} />
               <GrowText
                 className="rationale"
                 value={o.rationale ?? ''}
@@ -122,13 +123,13 @@ function McqEditor({ part, patch }: { part: McqPart; patch: Patch<McqPart> }) {
               />
             </div>
             <button className="icon" title="Flytt opp" onClick={() => move(i, -1)}>
-              ↑
+              <ArrowUp size={15} aria-hidden="true" />
             </button>
             <button className="icon" title="Flytt ned" onClick={() => move(i, 1)}>
-              ↓
+              <ArrowDown size={15} aria-hidden="true" />
             </button>
             <button className="icon danger" title="Fjern" onClick={() => patch((p) => void p.options.splice(i, 1))}>
-              ×
+              <X size={15} aria-hidden="true" />
             </button>
           </li>
         ))}
@@ -171,7 +172,7 @@ function ListEditor({ label, items, onChange, add }: { label: string; items: str
         <div key={i} className="row">
           <GrowText className="grow" value={v} onChange={(nv) => onChange(items.map((x, j) => (j === i ? nv : x)))} />
           <button className="icon danger" title="Fjern" onClick={() => onChange(items.filter((_, j) => j !== i))}>
-            ×
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
       ))}
@@ -247,7 +248,7 @@ function ClassificationEditor({ part, patch }: { part: ClassificationPart; patch
                     })
                   }
                 >
-                  ×
+                  <X size={15} aria-hidden="true" />
                 </button>
               </td>
             </tr>
@@ -352,8 +353,8 @@ function DrawingEditor({ part, patch }: { part: DrawingPart; patch: Patch<Drawin
           <span key={i} className="color">
             <input type="color" value={c} onChange={(e) => patch((p) => void (p.lineColors[i] = e.target.value))} />
             {part.lineColors.length > 1 && (
-              <button className="icon danger" onClick={() => patch((p) => void p.lineColors.splice(i, 1))}>
-                ×
+              <button className="icon danger" title="Fjern fargen" onClick={() => patch((p) => void p.lineColors.splice(i, 1))}>
+                <X size={15} aria-hidden="true" />
               </button>
             )}
           </span>

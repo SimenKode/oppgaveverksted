@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ImageLabelPart } from '@shared/model'
 import { uid } from '@shared/model'
@@ -104,7 +105,7 @@ export function ImageLabelEditor({ part, patch }: { part: ImageLabelPart; patch:
               />
             )}
             <button className="icon danger" title="Fjern boks" onClick={() => patch((p) => void p.containers.splice(i, 1))}>
-              ×
+              <X size={15} aria-hidden="true" />
             </button>
           </li>
         ))}

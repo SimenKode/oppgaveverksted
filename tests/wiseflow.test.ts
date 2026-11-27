@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { projectToWiseflow, wiseflowToTasks } from '../src/shared/formats/wiseflow'
+import { projectToWiseflow, taskToItem, wiseflowToTasks } from '../src/shared/formats/wiseflow'
 import { fixtureProject } from './fixture-project'
 import type { McqPart } from '../src/shared/model'
 
@@ -130,5 +130,74 @@ describe('WISEflow import', () => {
 
   test('rejects files that are not WISEflow exports', () => {
     expect(() => wiseflowToTasks({ foo: 1 })).toThrow()
+  })
+})
+
+describe('round trip keeps what the program does not edit', () => {
+  const exportJson = {
+    data: [
+      {
+        reference: 'ref-item',
+        title: 'Tema - Runde',
+        tags: { emne: ['TST'] },
+        description: 'Beskrivelse fra WISEflow',
+        definition: { widgets: [{ reference: 'w1', widget_type: 'response' }] },
+        questions: [
+          {
+            type: 'mcq',
+            reference: 'w1',
+            widget_type: 'response',
+            metadata: { name: 'Flervalg', egen: 'behold' },
+            data: {
+              type: 'mcq',
+              stimulus: '<p>Løs \\(x^2 = 4\\)</p>',
+              stimulus_review: '<p>Vises etter prøven</p>',
+              instructor_stimulus: '<p>Fasit</p>',
+              options: [
+                { label: '\\(x = 2\\)', value: '0' },
+                { label: 'x = 3', value: '1' }
+              ],
+              ui_style: { type: 'block', columns: 2 },
+              metadata: { sample_answer: '<p>Eksempel</p>', distractor_rationale_response_level: ['<p>Riktig fordi</p>', '<p>Galt fordi</p>'] },
+              validation: { scoring_type: 'exactMatch', valid_response: { score: 1, value: ['0'] } }
+            }
+          }
+        ]
+      }
+    ]
+  }
+
+  test('fields and settings come back, and rationales are read', () => {
+    const { tasks } = wiseflowToTasks(exportJson)
+    const part = tasks[0].parts[0] as McqPart
+    expect(part.options.map((o) => o.rationale)).toEqual(['Riktig fordi', 'Galt fordi'])
+    const item = taskToItem(tasks[0]) as any
+    const q = item.questions[0]
+    expect(q.data.stimulus_review).toBe('<p>Vises etter prøven</p>')
+    expect(q.data.ui_style).toEqual({ type: 'block', columns: 2, choice_label: 'upper-alpha' })
+    expect(q.data.metadata.sample_answer).toBe('<p>Eksempel</p>')
+    expect(q.data.metadata.distractor_rationale_response_level).toEqual(['<p>Riktig fordi</p>', '<p>Galt fordi</p>'])
+    expect(q.data.is_math).toBe(true)
+    expect(q.metadata).toEqual({ name: 'Blokk-UI', egen: 'behold' })
+    expect(item.tags).toEqual({ emne: ['TST'] })
+    expect(item.description).toBe('Beskrivelse fra WISEflow')
+  })
+
+  test('an answer key or rationale the lecturer removed stays removed', () => {
+    const { tasks } = wiseflowToTasks(exportJson)
+    const part = tasks[0].parts[0] as McqPart
+    part.answerKey = ''
+    part.options.forEach((o) => (o.rationale = undefined))
+    const q = (taskToItem(tasks[0]) as any).questions[0]
+    expect(q.data.instructor_stimulus).toBeUndefined()
+    expect(q.data.metadata).toEqual({ sample_answer: '<p>Eksempel</p>' })
+  })
+
+  test('a formula anywhere sets is_math, also in new tasks', () => {
+    const p = fixtureProject()
+    const t = p.tasks[0]
+    ;(t.parts[0] as McqPart).options[1].text = '\\(\\sqrt{2}\\)'
+    expect((taskToItem(t) as any).questions[0].data.is_math).toBe(true)
+    expect((taskToItem(p.tasks[2]) as any).questions[0].data.is_math).toBeUndefined()
   })
 })

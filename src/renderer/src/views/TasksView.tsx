@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../state'
 import type { Part, QuestionType, Review, Task } from '@shared/model'
@@ -545,10 +546,10 @@ function TaskEditor({
             {task.parts.length > 1 && (
               <>
                 <button className="icon" onClick={() => movePart(i, -1)} disabled={i === 0} title="Flytt opp">
-                  ↑
+                  <ArrowUp size={15} aria-hidden="true" />
                 </button>
                 <button className="icon" onClick={() => movePart(i, 1)} disabled={i === task.parts.length - 1} title="Flytt ned">
-                  ↓
+                  <ArrowDown size={15} aria-hidden="true" />
                 </button>
               </>
             )}
@@ -577,7 +578,7 @@ function TaskEditor({
             </select>
             {task.parts.length > 1 && (
               <button className="icon danger" title="Fjern delen" onClick={() => patchTask((t) => void t.parts.splice(i, 1))}>
-                ×
+                <X size={15} aria-hidden="true" />
               </button>
             )}
           </div>

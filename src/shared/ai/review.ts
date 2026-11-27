@@ -149,6 +149,11 @@ export function revisedFromJson(json: unknown, tasks: Task[], all: Task[] = task
     const t = aiTaskToTask(r, warnings, (nr || i + 1) - 1)
     if (!t) return
     used.add(task.id)
+    // Keep what WISEflow had on parts of the same type (stimulus_review, layout and so on)
+    t.parts.forEach((np, k) => {
+      const old = task!.parts[k]
+      if (old && old.type === np.type && old.origin) np.origin = old.origin
+    })
     const ch = obj(r.endringer) ?? {}
     revised.push({
       taskId: task.id,

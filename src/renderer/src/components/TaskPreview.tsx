@@ -5,11 +5,12 @@ import { clozeSlots, correctCount, labelPool, mcqStimulus, taskPoints } from '@s
 import { escapeHtml, toHtml } from '@shared/html'
 import { describeScoring, fmt } from '@shared/scoring'
 import { typeLabel } from '../editors/PartEditor'
+import { renderMathInHtml } from '../lib/math'
 
 /** HTML from the project; the window's content security policy stops scripts, this keeps the markup tidy */
 function Html({ html, className }: { html: string; className?: string }) {
   const clean = toHtml(html).replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, '')
-  return <div className={className ?? 'rich'} dangerouslySetInnerHTML={{ __html: clean }} />
+  return <div className={className ?? 'rich'} dangerouslySetInnerHTML={{ __html: renderMathInHtml(clean) }} />
 }
 
 const letter = (i: number) => String.fromCharCode(65 + i)
@@ -118,7 +119,7 @@ function McqView({ part }: { part: McqPart }) {
   return (
     <>
       <Html html={mcqStimulus(part)} />
-      <ul className="options">
+      <ul className="pv-options">
         {part.options.map((o, i) => (
           <li key={o.id}>
             <span className={several ? 'mark-box' : 'mark-circle'} aria-hidden="true" />

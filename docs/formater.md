@@ -41,6 +41,53 @@ Feltene under er sammenlignet med to JSON-eksporter fra WISEflow (27.11.2026):
 | Bilder | Lagres som `data:`-URL i fila. Om WISEflow ikke godtar det, må bildene lastes opp på nytt etter import. |
 | `metadata.created_by` | Utelates, med mindre WISEflow-bruker-ID er satt i Innstillinger |
 
+### Tekstfeltene i WISEflow
+
+WISEflow bruker tekstbyggeren til Learnosity. Tabellen bygger på Learnosity sitt eget
+skjema for spørsmålstypene (`questions.json`, versjon 2.228) og lista over tillatte
+HTML-tagger (`html.json`), begge i Learnosity sitt offentlige QTI-verktøy på GitHub,
+og på brukerhjelpen deres. Den er ikke prøvd mot en eksport med rikt innhold ennå (se
+under).
+
+| Felt | Hva WISEflow tar imot | Hos oss |
+| --- | --- | --- |
+| Oppgavetekst (`stimulus`), alle typer | Full tekstbygger: fet, kursiv, understreket, farge, skriftstørrelse, lister, innrykk, justering, lenke, bilde, formel, tabell, sitat, spesialtegn, overskrifter, lyd og video | Fet, kursiv, understreket, senket og hevet skrift, lister, overskrift, sitat, lenke, tabell, bilde, formel og spesialtegn |
+| Kommentar for forfattere (`instructor_stimulus`) | Full tekstbygger | Som oppgaveteksten (fasit og sensorveiledning) |
+| Passasje (`sharedpassage.content`) | Full tekstbygger, også MathML | Som oppgaveteksten |
+| Overskrift på passasje | Ren tekst | Ren tekst |
+| Svaralternativer i flervalg (`options[].label`) | HTML, også formler, bilder og tabeller | Kompakt felt: fet, kursiv, understreket, senket og hevet skrift, formel og spesialtegn |
+| Begrunnelse per alternativ (`metadata.distractor_rationale_response_level`) | Tekstbygger, bare for forfattere | Følger med begge veier |
+| Elementer, kolonne- og radtitler i klassifisering, merkelapper | Enkel tekstbygger | Ren tekst |
+| Valg i rullgardin (fyll inn og merkelappbilde) | Ren tekst, ikke formler | Ren tekst |
+| Teksten i fyll inn (`template`) | Full tekstbygger med svarfelt | Ren tekst med `[[svar]]`. Formatering, tabeller og bilder i teksten går tapt ved import |
+| Vurderingsveiledning (`stimulus_review`) | Full tekstbygger | Redigeres ikke, men følger med uendret |
+
+Det som gjelder alle felt:
+
+- **Formler** skrives i LaTeX mellom `\(` og `\)` (i teksten) eller `\[` og `\]` (på egen
+  linje). WISEflow viser dem bare når spørsmålet har `is_math`. Programmet setter
+  `is_math` på alle spørsmål som har en formel, uansett felt. Formler vises med KaTeX
+  under feltet og i lesevisningen.
+- **Tillatte tagger:** a, abbr, blockquote, br, caption, code, col, colgroup, div, dl, dt,
+  dd, em, figure, figcaption, h1–h6, hr, i, img, li, ol, p, pre, q, section, small, span,
+  strong, sub, sup, table, tbody, thead, tfoot, tr, td, th, u, ul og MathML. Gjennomstreking,
+  `font` og `style` er ikke med. Innlimt tekst fra Word og nettsider renses til denne lista,
+  og stiler fjernes.
+- **Rundtur:** Ved import tar programmet vare på hele widgeten fra WISEflow. Ved eksport
+  legges bare feltene programmet redigerer, over den. Det programmet ikke kjenner
+  (vurderingsveiledning, eksempelsvar, oppsett, tagger på seksjonen), kommer tilbake
+  uendret. Byttes typen, lages delen på nytt.
+
+Åpent til vi har en eksport med rikt innhold i hvert felt:
+
+- Om WISEflow bruker Learnosity sin standard verktøylinje, og om senket og hevet skrift
+  finnes der. Hva den enkle tekstbyggeren tillater (formler, bilder).
+- Hvor WISEflow lagrer opplastede bilder, og om `data:`-bilder overlever importen.
+- Hvilke attributter som overlever (`style`, `width`, `class`).
+- Nøyaktig hvordan formeleditoren lagrer formler, og om WISEflow setter `is_math` på flervalg.
+- Om alternativer pakkes i `<p>`, og om fasiten i klassifisering da også inneholder HTML.
+- Hvordan lyd og video lagres.
+
 ### Poenggivning
 
 Følger forfattermanualen (`src/shared/scoring.ts`). Hvert spørsmål får

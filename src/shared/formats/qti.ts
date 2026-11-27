@@ -18,7 +18,7 @@ import type {
   Task
 } from '../model'
 import { TYPE_LABELS, labelPool, mcqStimulus, clozeSlots } from '../model'
-import { escapeHtml, looksLikeHtml, toHtml } from '../html'
+import { escapeHtml, htmlToText, looksLikeHtml, toHtml } from '../html'
 import { decodeDataUrl } from './dataurl'
 
 export interface QtiResult {
@@ -321,7 +321,7 @@ function feedbackText(p: Part): string {
     if (why.length) {
       parts.push(
         '<ul>' +
-          why.map((o) => `<li>${escapeHtml(o.text)}${o.correct ? ' (riktig)' : ''}: ${escapeHtml(o.rationale!.trim())}</li>`).join('') +
+          why.map((o) => `<li>${escapeHtml(htmlToText(o.text))}${o.correct ? ' (riktig)' : ''}: ${escapeHtml(o.rationale!.trim())}</li>`).join('') +
           '</ul>'
       )
     }

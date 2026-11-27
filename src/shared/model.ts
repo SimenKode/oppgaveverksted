@@ -71,6 +71,17 @@ interface PartBase {
   answerKey: string
   /** Penalty override for auto-scored types; undefined = follow the scoring rules */
   penalty?: number
+  /**
+   * The Learnosity widget this part was imported from. Fields the program does
+   * not edit (stimulus_review, metadata, layout settings) go back unchanged.
+   */
+  origin?: WidgetOrigin
+}
+
+export interface WidgetOrigin {
+  type: string
+  data: Record<string, unknown>
+  metadata?: Record<string, unknown>
 }
 
 export interface McqOption {
@@ -193,6 +204,8 @@ export interface Task {
   /** Topic, used for WISEflow titles ("Tema - ...") and tags */
   topic: string
   parts: Part[]
+  /** Item fields from a WISEflow import that the program does not edit (tags, metadata, description) */
+  origin?: Record<string, unknown>
 }
 
 export type SourceKind = 'url' | 'file'

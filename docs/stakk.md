@@ -19,6 +19,8 @@ Lastes av hovedprosessen når programmet kjører.
 | react, react-dom | 19.3 | MIT | Brukergrensesnittet |
 | immer | 11.2 | MIT | Endringer i quizen med angre/gjør om |
 | docx | 9.16 | MIT | Word-eksport for ekstern kontroll |
+| lucide-react | 1.82 | ISC | Ikoner i verktøylinjene (bilde, lister, tabell, formel og så videre) |
+| katex | 0.19 | MIT | Viser formler (LaTeX) i lesevisningen og i formelfeltet |
 
 ## Verktøy for utvikling og bygging
 

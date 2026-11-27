@@ -25,7 +25,7 @@ import type {
   Task
 } from '../model'
 import { clozeBlanks, clozeSlots, clozeTemplate, labelPool, mcqStimulus, uid } from '../model'
-import { htmlToText, snippet, toHtml } from '../html'
+import { hasMath, htmlToText, snippet, toHtml } from '../html'
 import { scoringFor } from '../scoring'
 
 type Json = Record<string, unknown>
@@ -115,6 +115,8 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
         ui_style: { choice_label: 'upper-alpha', type: 'block' },
         validation: validation(p, correct)
       }
+      // Why each option is right or wrong: WISEflow keeps it per option, for authors only
+      if (p.options.some((o) => o.rationale?.trim())) data.metadata = { distractor_rationale_response_level: p.options.map((o) => toHtml(o.rationale ?? '')) }
       return { type: 'mcq', widgetType: 'response', data: extras(p, data) }
     }
     case 'essay':
@@ -297,6 +299,45 @@ function uniq(a: string[]): string[] {
   return [...new Set(a.map((s) => s.trim()).filter(Boolean))]
 }
 
+/** Keys the program writes in full; the imported value is never mixed in */
+const REPLACED = new Set(['validation', 'image', 'options', 'possible_responses', 'response_positions', 'response_containers', 'template', 'stimulus', 'content'])
+/** Keys that belong to the program: if it leaves them out, the imported value goes too */
+const OWNED = ['instructor_stimulus']
+
+/**
+ * Put the program's fields on top of the imported widget, so whatever it does
+ * not edit (stimulus_review, sample answers, layout, character maps) survives
+ * a round trip. Settings objects (ui_style, metadata) are merged one level.
+ */
+export function withOrigin(p: Part, type: string, data: Json): Json {
+  if (!p.origin || p.origin.type !== type || p.type === 'raw') return data
+  const out: Json = { ...p.origin.data }
+  for (const k of OWNED) if (!(k in data)) delete out[k]
+  for (const [k, v] of Object.entries(data)) {
+    const old = out[k]
+    const plain = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x)
+    out[k] = !REPLACED.has(k) && plain(old) && plain(v) ? { ...(old as Json), ...(v as Json) } : v
+  }
+  // Option rationales are the program's (they were read in on import)
+  if (p.type === 'mcq') {
+    const meta = { ...((out.metadata as Json | undefined) ?? {}) }
+    const ours = (data.metadata as Json | undefined)?.distractor_rationale_response_level
+    if (ours) meta.distractor_rationale_response_level = ours
+    else delete meta.distractor_rationale_response_level
+    if (Object.keys(meta).length) out.metadata = meta
+    else delete out.metadata
+  }
+  return out
+}
+
+/** Does any text in the widget hold a formula? Then WISEflow must load MathJax (is_math). */
+export function anyMath(v: unknown): boolean {
+  if (typeof v === 'string') return hasMath(v)
+  if (Array.isArray(v)) return v.some(anyMath)
+  if (v && typeof v === 'object') return Object.entries(v).some(([k, x]) => k !== 'metadata' && anyMath(x))
+  return false
+}
+
 export function taskToItem(t: Task, opts: WiseflowExportOptions = {}): Json {
   const widgets: Json[] = []
   const questions: Json[] = []
@@ -304,9 +345,12 @@ export function taskToItem(t: Task, opts: WiseflowExportOptions = {}): Json {
   for (const p of t.parts) {
     const reference = opts.keepReferences && isUuid(p.id) ? p.id : uid()
     const l = partToLearnosity(p)
+    const data = withOrigin(p, l.type, l.data)
+    if (anyMath(data)) data.is_math = true
     widgets.push({ reference, widget_type: l.widgetType })
     const name = WIDGET_NAMES[l.type] ?? (p.type === 'raw' ? ((p.widget as Json).metadata as Json | undefined)?.name : undefined) ?? l.type
-    const w = { type: l.type, widget_type: l.widgetType, reference, data: l.data, metadata: { name } }
+    const keepMeta = p.origin && p.origin.type === l.type ? (p.origin.metadata ?? {}) : {}
+    const w = { type: l.type, widget_type: l.widgetType, reference, data, metadata: { ...keepMeta, name } }
     if (l.widgetType === 'feature') features.push(w)
     else questions.push(w)
   }
@@ -317,20 +361,21 @@ export function taskToItem(t: Task, opts: WiseflowExportOptions = {}): Json {
         .map((p) => htmlToText(p.answerKey))
         .join('\n\n')
     : ''
+  const o = (t.origin ?? {}) as Json
   return {
     reference: opts.keepReferences && isUuid(t.id) ? t.id : uid(),
     title: t.title || snippet(first?.stimulus ?? '', 60) || 'Oppgave',
-    description: '',
+    description: str(o.description),
     stimulus: first ? snippet(first.type === 'passage' ? first.stimulus : first.stimulus, 100) : '',
-    workflow: [],
-    metadata: [],
-    note: notes,
-    source: '',
+    workflow: Array.isArray(o.workflow) ? o.workflow : [],
+    metadata: o.metadata ?? [],
+    note: notes || str(o.note),
+    source: str(o.source),
     definition: { widgets, template: 'dynamic' },
     status: 'published',
     questions,
     features,
-    tags: []
+    tags: o.tags ?? []
   }
 }
 
@@ -398,7 +443,8 @@ function imageFrom(d: Json, key = 'image'): ImageRef | null {
 export function widgetToPart(w: Json, warnings: string[], title: string): Part {
   const type = str(w.type)
   const d = ((w.data as Json | undefined) ?? {}) as Json
-  const base = { id: str(w.reference) || uid(), stimulus: str(d.stimulus), answerKey: answerKeyOf(d) }
+  const origin = { type, data: d, ...(w.metadata && typeof w.metadata === 'object' ? { metadata: w.metadata as Json } : {}) }
+  const base = { id: str(w.reference) || uid(), stimulus: str(d.stimulus), answerKey: answerKeyOf(d), origin }
   switch (type) {
     case 'mcq': {
       const opts = arr<Json>(d.options)
@@ -408,7 +454,10 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
         type: 'mcq',
         stimulus: stripCountNote(base.stimulus),
         points: scoreOf(d),
-        options: opts.map((o) => ({ id: uid(), text: str(o.label), correct: correct.has(str(o.value)) })),
+        options: opts.map((o, i) => {
+          const why = htmlToText(str(arr(((d.metadata as Json | undefined) ?? {}).distractor_rationale_response_level)[i]))
+          return { id: uid(), text: str(o.label), correct: correct.has(str(o.value)), ...(why ? { rationale: why } : {}) }
+        }),
         shuffle: d.shuffle_options === true,
         announceCorrectCount: /\(\d+ rette? svar\)/i.test(base.stimulus)
       }
@@ -691,7 +740,10 @@ export function wiseflowToTasks(json: unknown): ImportResult {
       return part
     })
     const m = title.match(/^(.+?)\s+-\s+/)
-    tasks.push({ id: str(item.reference) || uid(), title, topic: m ? m[1] : '', parts })
+    // Item fields the program does not edit go back on export
+    const origin: Json = {}
+    for (const k of ['tags', 'metadata', 'description', 'source', 'workflow', 'note']) if (item[k] !== undefined) origin[k] = item[k]
+    tasks.push({ id: str(item.reference) || uid(), title, topic: m ? m[1] : '', parts, origin })
   }
   return { tasks, warnings }
 }
