@@ -6,6 +6,7 @@ import { lintProject, type LintIssue } from '@shared/lint'
 import { fmt } from '@shared/scoring'
 import { PartEditor, typeLabel, type Patch } from '../editors/PartEditor'
 import { CopilotDialog } from '../components/CopilotDialog'
+import { GrowText } from '../components/GrowText'
 import { buildImprovePlan } from '@shared/ai/prompts'
 import { aiTasksToTasks } from '@shared/ai/schema'
 import type { PromptPlan } from '@shared/ai/prompts'
@@ -76,7 +77,7 @@ function AddMenu({ label, onPick }: { label: string; onPick: (t: QuestionType) =
   return (
     <div className="addmenu">
       <button className="primary" onClick={() => setOpen(!open)}>
-        {label} ▾
+        <span className="plus">+</span> {label}
       </button>
       {open && (
         <div className="menu" onMouseLeave={() => setOpen(false)}>
@@ -135,9 +136,12 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
 
   return (
     <div className="page narrow">
-      <div className="row task-head">
-        <input className="task-title grow" value={task.title} placeholder="Tittel (f.eks. «Tema - Underemne 4»)" onChange={(e) => patchTask((t) => void (t.title = e.target.value))} />
-        <input className="topic" value={task.topic} placeholder="Tema" onChange={(e) => patchTask((t) => void (t.topic = e.target.value))} />
+      <div className="task-head">
+        <GrowText className="task-title" value={task.title} placeholder="Tittel (f.eks. «Tema - Underemne 4»)" onChange={(v) => patchTask((t) => void (t.title = v))} />
+        <label className="topic-field">
+          Tema
+          <GrowText className="topic" value={task.topic} placeholder="Tema i emnet" onChange={(v) => patchTask((t) => void (t.topic = v))} />
+        </label>
       </div>
       <div className="row toolbar">
         <span className="muted">
@@ -162,7 +166,7 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
         >
           Lag kopi
         </button>
-        <button onClick={() => setImprove('')}>Forbedre med Copilot …</button>
+        <button onClick={() => setImprove('')}>Forbedre med Copilot</button>
         <button
           className="danger"
           onClick={() => {
@@ -226,7 +230,7 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
               }}
               title="Bytt oppgavetype (oppgaveteksten og fasiten beholdes)"
             >
-              <option value="">Bytt type …</option>
+              <option value="">Bytt type</option>
               {CREATABLE_TYPES.filter((t) => t !== p.type).map((t) => (
                 <option key={t} value={t}>
                   {TYPE_LABELS[t]}
@@ -271,7 +275,7 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
               <div className="row end">
                 <button onClick={() => setImprove(null)}>Avbryt</button>
                 <button className="primary" onClick={() => setPlan(buildImprovePlan(project, settings, task, improve))}>
-                  Lag melding til Copilot
+                  Kjør i Copilot
                 </button>
               </div>
             </div>

@@ -7,6 +7,8 @@ import { basename, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { extractFile, SUPPORTED_EXTENSIONS } from './extract'
 import { fetchUrl } from './fetch'
+import { cancelCopilot, runCopilot } from './copilotAuto'
+import type { CopilotJob } from '../shared/api'
 import { defaultSettings, normalizeSettings, type Settings } from '../shared/settings'
 
 const userDir = () => app.getPath('userData')
@@ -170,6 +172,13 @@ function registerIpc(): void {
       })
     }
   })
+  ipcMain.handle('copilot:autoAvailable', () => process.platform === 'win32')
+  ipcMain.handle('copilot:run', (e, job: CopilotJob) =>
+    runCopilot(job, win, (ev) => {
+      if (!e.sender.isDestroyed()) e.sender.send('copilot:event', ev)
+    })
+  )
+  ipcMain.handle('copilot:cancel', () => cancelCopilot())
   ipcMain.handle('shell:show', (_e, path: string) => shell.showItemInFolder(path))
   ipcMain.handle('shell:external', async (_e, url: string) => {
     if (/^https:\/\//i.test(url)) await shell.openExternal(url)

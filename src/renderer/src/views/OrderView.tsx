@@ -221,7 +221,7 @@ export function OrderView() {
             </select>
           </label>
           <label>
-            Gale alternativer: n + …
+            Gale alternativer i tillegg til de riktige (n + antall)
             <NumberInput value={o.wrongOptionsExtra} min={1} step={1} onChange={(v) => set((oo) => void (oo.wrongOptionsExtra = v))} />
             <span className="muted small">Forfattermanualen anbefaler n + 5: 2 riktige gir 7 alternativer.</span>
           </label>

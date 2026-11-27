@@ -3,6 +3,7 @@ import { useApp } from '../state'
 import type { Source, SourceRole } from '@shared/model'
 import { uid } from '@shared/model'
 import { errorText } from '../errors'
+import { GrowText } from '../components/GrowText'
 
 function fileName(p: string): string {
   return p.split(/[\\/]/).pop() || p
@@ -23,8 +24,8 @@ export function SourcesView() {
           <input value={project.courseCode} placeholder="f.eks. BYG1001" onChange={(e) => update((d) => void (d.courseCode = e.target.value))} />
         </label>
         <label>
-          Emnenavn / quiz
-          <input value={project.title} onChange={(e) => update((d) => void (d.title = e.target.value))} />
+          Navn på prøven
+          <GrowText value={project.title} onChange={(v) => update((d) => void (d.title = v))} />
         </label>
         <label>
           Semester
@@ -115,7 +116,7 @@ function SourceList({ role, title, help }: { role: SourceRole; title: string; he
           onKeyDown={(e) => e.key === 'Enter' && addUrl()}
         />
         <button onClick={addUrl}>Legg til lenke</button>
-        <button onClick={addFiles}>Legg til filer …</button>
+        <button onClick={addFiles}>Legg til filer</button>
       </div>
       {list.length === 0 && <p className="empty">Ingen kilder ennå.</p>}
       <ul className="sources">
@@ -135,9 +136,9 @@ function SourceRow({ s, onRead, patch }: { s: Source; onRead: () => void; patch:
       <div className="row">
         <input type="checkbox" checked={s.include} title="Ta med i meldingene til Copilot" onChange={(e) => patch((x) => void (x.include = e.target.checked))} />
         <span className="kind">{s.kind === 'url' ? 'Lenke' : 'Fil'}</span>
-        <input className="grow label-input" value={s.label} onChange={(e) => patch((x) => void (x.label = e.target.value))} />
+        <GrowText className="grow label-input" value={s.label} onChange={(v) => patch((x) => void (x.label = v))} />
         <span className="status">
-          {s.status === 'reading' && 'Leser …'}
+          {s.status === 'reading' && 'Leser'}
           {s.status === 'ready' && `${s.text.length.toLocaleString('nb-NO')} tegn`}
           {s.status === 'error' && 'Feil'}
           {s.status === 'new' && 'Ikke lest'}

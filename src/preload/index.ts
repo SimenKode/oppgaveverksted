@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Api } from '../shared/api'
+import type { Api, CopilotEvent } from '../shared/api'
 
 const call =
   (channel: string) =>
@@ -7,6 +7,14 @@ const call =
     ipcRenderer.invoke(channel, ...args)
 
 const api: Api = {
+  copilotAutoAvailable: call('copilot:autoAvailable') as Api['copilotAutoAvailable'],
+  runCopilot: call('copilot:run') as Api['runCopilot'],
+  cancelCopilot: call('copilot:cancel') as Api['cancelCopilot'],
+  onCopilotEvent: (cb) => {
+    const h = (_e: unknown, ev: CopilotEvent) => cb(ev)
+    ipcRenderer.on('copilot:event', h)
+    return () => ipcRenderer.removeListener('copilot:event', h)
+  },
   getSettings: call('settings:get') as Api['getSettings'],
   setSettings: call('settings:set') as Api['setSettings'],
   openProject: call('project:open') as Api['openProject'],

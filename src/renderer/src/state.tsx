@@ -164,6 +164,6 @@ export function AppProvider({ children, onToast }: { children: ReactNode; onToas
     [project, update, replace, undo, redo, past.length, future.length, path, savedVersion, settings, setSettings, view, selectedTaskId, onToast]
   )
 
-  if (!loaded) return <div className="loading">Starter …</div>
+  if (!loaded) return <div className="loading">Starter</div>
   return <C.Provider value={value}>{children}</C.Provider>
 }

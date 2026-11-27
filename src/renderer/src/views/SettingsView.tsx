@@ -17,6 +17,14 @@ export function SettingsView() {
 
       <section className="card">
         <h2>Copilot</h2>
+        <label className="inline">
+          <input type="checkbox" checked={settings.autoCopilot} onChange={(e) => set({ autoCopilot: e.target.checked })} />
+          La programmet kjøre Copilot-appen selv (sende meldingen og hente svaret)
+        </label>
+        <label className="inline">
+          <input type="checkbox" checked={settings.thinkDeeper} onChange={(e) => set({ thinkDeeper: e.target.checked })} />
+          Velg «Think deeper» i Copilot
+        </label>
         <label>
           «Åpne Copilot» åpner
           <select value={settings.copilotTarget} onChange={(e) => set({ copilotTarget: e.target.value as CopilotTarget })}>
@@ -29,7 +37,7 @@ export function SettingsView() {
         </label>
         {settings.copilotTarget === 'custom' && (
           <label>
-            Adresse (ms-copilot: eller https://…)
+            Adresse (begynner med ms-copilot: eller https://)
             <input value={settings.copilotCustom} onChange={(e) => set({ copilotCustom: e.target.value })} />
           </label>
         )}

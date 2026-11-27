@@ -14,6 +14,7 @@ import { AUTO_SCORED, clozeSlots, correctCount, TYPE_LABELS, uid } from '@shared
 import { describeScoring, scoringFor } from '@shared/scoring'
 import { RichText } from '../components/RichText'
 import { NumberInput } from '../components/NumberInput'
+import { GrowText } from '../components/GrowText'
 import { ImageLabelEditor } from './ImageLabelEditor'
 import { useApp } from '../state'
 
@@ -112,12 +113,12 @@ function McqEditor({ part, patch }: { part: McqPart; patch: Patch<McqPart> }) {
               Riktig
             </label>
             <div className="grow">
-              <input className="option-text" value={o.text} placeholder="Alternativ" onChange={(e) => patch((p) => void (p.options[i].text = e.target.value))} />
-              <input
+              <GrowText className="option-text" value={o.text} placeholder="Alternativ" onChange={(v) => patch((p) => void (p.options[i].text = v))} />
+              <GrowText
                 className="rationale"
                 value={o.rationale ?? ''}
                 placeholder="Begrunnelse (bare for deg og kvalitetskontrollen)"
-                onChange={(e) => patch((p) => void (p.options[i].rationale = e.target.value || undefined))}
+                onChange={(v) => patch((p) => void (p.options[i].rationale = v || undefined))}
               />
             </div>
             <button className="icon" title="Flytt opp" onClick={() => move(i, -1)}>
@@ -168,7 +169,7 @@ function ListEditor({ label, items, onChange, add }: { label: string; items: str
       <div className="field-label">{label}</div>
       {items.map((v, i) => (
         <div key={i} className="row">
-          <input className="grow" value={v} onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))} />
+          <GrowText className="grow" value={v} onChange={(nv) => onChange(items.map((x, j) => (j === i ? nv : x)))} />
           <button className="icon danger" title="Fjern" onClick={() => onChange(items.filter((_, j) => j !== i))}>
             ×
           </button>
@@ -214,7 +215,7 @@ function ClassificationEditor({ part, patch }: { part: ClassificationPart; patch
           {part.items.map((it, i) => (
             <tr key={it.id}>
               <td className="grow">
-                <input value={it.text} placeholder="Element" onChange={(e) => patch((p) => void (p.items[i].text = e.target.value))} />
+                <GrowText value={it.text} placeholder="Element" onChange={(v) => patch((p) => void (p.items[i].text = v))} />
               </td>
               <td>
                 <select
@@ -318,7 +319,7 @@ function ClozeEditor({ part, patch }: { part: ClozePart; patch: Patch<ClozePart>
             : 'Skriv svaret i doble hakeparenteser: «Vann koker ved [[100]] °C.»'}
         </span>
       </div>
-      <textarea rows={5} value={part.text} onChange={(e) => patch((p) => void (p.text = e.target.value))} />
+      <GrowText multiline value={part.text} onChange={(v) => patch((p) => void (p.text = v))} />
       <div className="muted small">
         {slots.length} felt:{' '}
         {slots
@@ -380,7 +381,7 @@ export function ImagePicker({ image, onChange }: { image: DrawingPart['image']; 
   return (
     <div className="row">
       {image ? <img className="thumb" src={image.src} alt={image.alt} /> : <span className="muted">Ingen bilde</span>}
-      <button onClick={pick}>{image ? 'Bytt bilde …' : 'Velg bilde …'}</button>
+      <button onClick={pick}>{image ? 'Bytt bilde' : 'Velg bilde'}</button>
       {image && (
         <>
           <input className="grow" value={image.alt} placeholder="Alternativ tekst" onChange={(e) => onChange({ ...image, alt: e.target.value })} />

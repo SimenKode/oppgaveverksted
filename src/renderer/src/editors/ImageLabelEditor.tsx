@@ -3,6 +3,7 @@ import type { ImageLabelPart } from '@shared/model'
 import { uid } from '@shared/model'
 import type { Patch } from './PartEditor'
 import { ImagePicker } from './PartEditor'
+import { GrowText } from '../components/GrowText'
 
 type Drag = { id: string; mode: 'move' | 'resize'; startX: number; startY: number; orig: { x: number; y: number; w: number; h: number } }
 
@@ -85,7 +86,7 @@ export function ImageLabelEditor({ part, patch }: { part: ImageLabelPart; patch:
       <ol className="boxes">
         {part.containers.map((c, i) => (
           <li key={c.id} className={active === c.id ? 'active' : ''} onFocus={() => setActive(c.id)}>
-            <input value={c.answer} placeholder={`Riktig svar i boks ${i + 1}`} onChange={(e) => patch((p) => void (p.containers[i].answer = e.target.value))} />
+            <GrowText className="box-answer" value={c.answer} placeholder={`Riktig svar i boks ${i + 1}`} onChange={(v) => patch((p) => void (p.containers[i].answer = v))} />
             {part.variant === 'dropdown' && (
               <input
                 className="grow"

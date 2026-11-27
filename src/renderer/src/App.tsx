@@ -131,21 +131,18 @@ function Shell() {
     <div className="shell">
       <header className="topbar">
         <div className="brand">Oppgaveverksted</div>
-        <input
-          className="project-title"
-          value={project.title}
-          onChange={(e) => app.update((d) => void (d.title = e.target.value))}
-          aria-label="Navn på quizen"
-        />
+        <button className="project-title" title="Endre navnet under «Emne og pensum»" onClick={() => setView('kilder')}>
+          {project.title || 'Uten navn'}
+        </button>
         <div className="topbar-actions">
           <button onClick={newProject}>Ny</button>
           <button onClick={open} title="Åpne en quiz eller en JSON-eksport fra WISEflow">
-            Åpne …
+            Åpne
           </button>
           <button onClick={() => save(false)} title="Ctrl+S">
             Lagre
           </button>
-          <button onClick={() => save(true)}>Lagre som …</button>
+          <button onClick={() => save(true)}>Lagre som</button>
           <span className="sep" />
           <button onClick={app.undo} disabled={!app.canUndo} title="Ctrl+Z">
             Angre

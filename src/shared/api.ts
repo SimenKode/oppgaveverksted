@@ -20,7 +20,29 @@ export interface PickedImage {
   name: string
 }
 
+export interface CopilotJob {
+  messages: string[]
+  /** Absolute paths of files to attach in Copilot */
+  attachments: string[]
+  newChat: boolean
+  thinkDeeper: boolean
+  timeoutSec?: number
+}
+
+export type CopilotEvent =
+  | { event: 'step'; id: 'start' | 'newchat' | 'model' | 'attach' | 'send' | 'wait' | 'read'; text: string }
+  | { event: 'warning'; text: string }
+  | { event: 'tick'; seconds: number }
+
+export type CopilotRunResult = { ok: true; text: string } | { ok: false; code: string; error: string }
+
 export interface Api {
+  /** Can the program drive the Copilot app itself (Windows only)? */
+  copilotAutoAvailable(): Promise<boolean>
+  runCopilot(job: CopilotJob): Promise<CopilotRunResult>
+  cancelCopilot(): Promise<void>
+  /** Progress from a running job. Returns a function that stops listening. */
+  onCopilotEvent(cb: (e: CopilotEvent) => void): () => void
   getSettings(): Promise<Settings>
   setSettings(s: Settings): Promise<void>
   /** Open a project (.oppgaver.json) or a WISEflow export (.json) */

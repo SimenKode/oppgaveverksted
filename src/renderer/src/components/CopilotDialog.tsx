@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PromptPlan } from '@shared/ai/prompts'
 import { isOwnPrompt, looksLikeReply, parseReply, type ReplyKind } from '@shared/ai/parse'
+import type { CopilotEvent } from '@shared/api'
 import { copilotUri } from '@shared/settings'
 import { useApp } from '../state'
 import { errorText } from '../errors'
@@ -22,34 +23,107 @@ interface Props {
   next?: { label: string; run: () => void }
 }
 
+type StepId = 'start' | 'newchat' | 'model' | 'attach' | 'send' | 'wait' | 'read'
+interface StepView {
+  id: StepId
+  text: string
+  status: 'todo' | 'active' | 'done'
+}
+
+function planSteps(newChat: boolean, think: boolean, files: number, messages: number): StepView[] {
+  const s: StepView[] = [{ id: 'start', text: 'Finner Copilot', status: 'todo' }]
+  if (newChat) s.push({ id: 'newchat', text: 'Starter en ny samtale', status: 'todo' })
+  if (think) s.push({ id: 'model', text: 'Velger Think deeper', status: 'todo' })
+  if (files) s.push({ id: 'attach', text: `Legger ved ${files} fil${files === 1 ? '' : 'er'}`, status: 'todo' })
+  s.push({ id: 'send', text: messages > 1 ? `Sender ${messages} meldinger` : 'Sender meldingen', status: 'todo' })
+  s.push({ id: 'wait', text: 'Copilot tenker og skriver', status: 'todo' })
+  s.push({ id: 'read', text: 'Henter svaret', status: 'todo' })
+  return s
+}
+
+function clock(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
 /**
- * Walks the lecturer through one exchange with Copilot:
- * open Copilot → paste the message(s) → copy the reply → the program reads it.
+ * One exchange with Copilot. On Windows the program drives the Copilot app
+ * itself; otherwise (or if the lecturer prefers) it walks them through
+ * copying the message and the reply.
  */
 export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: Props) {
   const { settings } = useApp()
+  const [autoAvailable, setAutoAvailable] = useState(false)
+  const [mode, setMode] = useState<'auto' | 'manual'>('auto')
+  const [runState, setRunState] = useState<'idle' | 'running' | 'error'>('idle')
+  const [steps, setSteps] = useState<StepView[]>([])
+  const [runWarnings, setRunWarnings] = useState<string[]>([])
+  const [elapsed, setElapsed] = useState(0)
+  const [runAll, setRunAllState] = useState(true)
+  const runAllRef = useRef(true)
+  const setRunAll = (v: boolean) => {
+    runAllRef.current = v
+    setRunAllState(v)
+  }
   const [copied, setCopied] = useState<number[]>([])
   const [shown, setShown] = useState<number | null>(null)
   const [paste, setPaste] = useState('')
   const [outcome, setOutcome] = useState<ReplyOutcome | null>(null)
   const [error, setError] = useState('')
   const [watching, setWatching] = useState(settings.watchClipboard)
+  const [continuing, setContinuing] = useState(false)
   const lastClip = useRef<string>('')
   const own = useRef(new Set(plan.messages.map((m) => m.text)))
+  const planRef = useRef(plan)
+  const chatOpen = useRef(false)
+  const continueAuto = useRef(false)
+  const waitStart = useRef<number | null>(null)
 
   useEffect(() => {
+    void window.api.copilotAutoAvailable().then((ok) => {
+      setAutoAvailable(ok)
+      const auto = ok && settings.autoCopilot
+      setMode(auto ? 'auto' : 'manual')
+      // The lecturer already asked for this by clicking; start right away
+      if (auto) void runAuto()
+    })
+    return () => void window.api.cancelCopilot()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // A new plan (next round): reset, and carry on automatically if asked to
+  useEffect(() => {
+    planRef.current = plan
     own.current = new Set(plan.messages.map((m) => m.text))
     setCopied([])
     setOutcome(null)
     setError('')
     setPaste('')
+    setRunState('idle')
+    setSteps([])
+    setContinuing(false)
+    if (continueAuto.current) {
+      continueAuto.current = false
+      void runAuto()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan])
 
-  function accept(text: string, fromClipboard: boolean): boolean {
+  // Clock while Copilot works
+  useEffect(() => {
+    if (runState !== 'running') return
+    const t = setInterval(() => {
+      if (waitStart.current) setElapsed(Math.round((Date.now() - waitStart.current) / 1000))
+    }, 1000)
+    return () => clearInterval(t)
+  }, [runState])
+
+  function accept(text: string, quiet: boolean): boolean {
     try {
       const r = parseReply(text)
       if (r.kind && r.kind !== expect) {
-        if (!fromClipboard)
+        if (!quiet)
           setError(expect === 'oppgaver' ? 'Dette ser ut som en kvalitetskontroll, ikke nye oppgaver.' : 'Dette ser ut som oppgaver, ikke en kvalitetskontroll.')
         return false
       }
@@ -58,14 +132,73 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
       setError(res.ok ? '' : res.message)
       return res.ok
     } catch (e) {
-      if (!fromClipboard) setError((e as Error).message)
+      if (!quiet) setError((e as Error).message)
       return false
     }
   }
 
-  // Watch the clipboard for Copilot's reply
+  async function runAuto() {
+    const p = planRef.current
+    const files = chatOpen.current ? [] : p.attachments.map((a) => a.file ?? a.location)
+    const newChat = !chatOpen.current
+    setError('')
+    setRunWarnings([])
+    setElapsed(0)
+    waitStart.current = null
+    setSteps(planSteps(newChat, settings.thinkDeeper, files.length, p.messages.length))
+    setRunState('running')
+    const off = window.api.onCopilotEvent((ev: CopilotEvent) => {
+      if (ev.event === 'warning') setRunWarnings((w) => [...w, ev.text])
+      if (ev.event !== 'step') return
+      if (ev.id === 'wait') waitStart.current = Date.now()
+      setSteps((cur) => {
+        const idx = cur.findIndex((s) => s.id === ev.id)
+        if (idx < 0) return cur
+        return cur.map((s, i) =>
+          i < idx ? { ...s, status: 'done' } : i === idx ? { ...s, status: 'active', text: ev.id === 'send' || ev.id === 'wait' ? ev.text : s.text } : s
+        )
+      })
+    })
+    try {
+      const res = await window.api.runCopilot({
+        messages: p.messages.map((m) => m.text),
+        attachments: files,
+        newChat,
+        thinkDeeper: settings.thinkDeeper,
+        timeoutSec: 1200
+      })
+      if (!res.ok) {
+        if (res.code === 'cancelled') {
+          setRunState('idle')
+          setSteps([])
+        } else {
+          setError(res.error)
+          setRunState('error')
+        }
+        return
+      }
+      chatOpen.current = true
+      setSteps((cur) => cur.map((s) => ({ ...s, status: 'done' })))
+      setRunState('idle')
+      const ok = accept(res.text, false)
+      if (ok && runAllRef.current && next) {
+        continueAuto.current = true
+        setContinuing(true)
+        setTimeout(() => {
+          if (continueAuto.current) next.run()
+        }, 1500)
+      }
+    } catch (e) {
+      setError(errorText(e))
+      setRunState('error')
+    } finally {
+      off()
+    }
+  }
+
+  // Watch the clipboard for a reply the lecturer copies by hand
   useEffect(() => {
-    if (!watching || outcome?.ok) return
+    if (mode !== 'manual' || !watching || outcome?.ok) return
     let stop = false
     const check = async () => {
       if (stop) return
@@ -73,8 +206,7 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
         const text = await window.api.readClipboard()
         if (text && text !== lastClip.current) {
           lastClip.current = text
-          const isOwn = own.current.has(text) || isOwnPrompt(text)
-          if (!isOwn && looksLikeReply(text)) accept(text, false)
+          if (!own.current.has(text) && !isOwnPrompt(text) && looksLikeReply(text)) accept(text, false)
         }
       } catch {
         /* clipboard busy; try again */
@@ -84,7 +216,6 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
       await check()
       if (!stop) setTimeout(tick, 1200)
     }
-    // Also look the moment the lecturer comes back to the window
     const onFocus = () => void check()
     window.addEventListener('focus', onFocus)
     void window.api.readClipboard().then((t) => {
@@ -96,7 +227,7 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
       window.removeEventListener('focus', onFocus)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watching, outcome?.ok, plan])
+  }, [mode, watching, outcome?.ok, plan])
 
   async function copy(i: number) {
     await window.api.writeClipboard(plan.messages[i].text)
@@ -108,18 +239,105 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
     try {
       await window.api.openCopilot(copilotUri(settings))
     } catch (e) {
-      setError(`Fikk ikke åpnet Copilot (${errorText(e)}). Åpne Copilot selv fra oppgavelinjen, eller velg en annen måte under Innstillinger.`)
+      setError(`Fikk ikke åpnet Copilot (${errorText(e)}). Åpne Copilot selv fra oppgavelinjen.`)
     }
   }
 
+  function close() {
+    continueAuto.current = false
+    void window.api.cancelCopilot()
+    onClose()
+  }
+
   const multi = plan.messages.length > 1
+  const files = plan.attachments
+
+  const manual = (
+    <>
+      <ol className="steps">
+        <li>
+          <div className="row">
+            <button onClick={openCopilot}>Åpne Copilot</button>
+            <span>
+              Start en <strong>ny samtale</strong> og velg <strong>Think deeper</strong>.
+            </span>
+          </div>
+        </li>
+        {files.length > 0 && (
+          <li>
+            <strong>Legg ved disse filene i Copilot</strong> (plusstegnet, så «Upload files»):
+            <ul className="attach">
+              {files.map((a) => (
+                <li key={a.id}>
+                  {a.label}{' '}
+                  <button className="link" onClick={() => window.api.showInFolder(a.file ?? a.location)}>
+                    Vis i mappe
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </li>
+        )}
+        <li>
+          <p>
+            {multi
+              ? `Kopier og send én melding om gangen (${plan.messages.length} meldinger). Vent på svar mellom hver.`
+              : 'Kopier meldingen, lim den inn i Copilot og send.'}
+          </p>
+          <div className="messages">
+            {plan.messages.map((m, i) => (
+              <div key={i} className={`message ${copied.includes(i) ? 'done' : ''}`}>
+                <button className={copied.includes(i) ? '' : 'primary'} onClick={() => copy(i)}>
+                  {copied.includes(i) ? '✓ Kopiert' : multi ? `Kopier melding ${i + 1}` : 'Kopier meldingen'}
+                </button>
+                <span className="muted small">{m.text.length.toLocaleString('nb-NO')} tegn</span>
+                <button className="link" onClick={() => setShown(shown === i ? null : i)}>
+                  {shown === i ? 'Skjul' : 'Vis'}
+                </button>
+                {shown === i && <pre className="prompt-preview">{m.text}</pre>}
+              </div>
+            ))}
+          </div>
+        </li>
+        <li>
+          Klikk <strong>kopier</strong>-knappen under hele svaret i Copilot (to ark, til venstre for tommelen).{' '}
+          {watching && (
+            <span className="watching">
+              <span className="pulse" /> Programmet henter svaret selv.
+            </span>
+          )}
+          <label className="inline small">
+            <input type="checkbox" checked={watching} onChange={(e) => setWatching(e.target.checked)} /> Hent svaret automatisk fra utklippstavlen
+          </label>
+        </li>
+      </ol>
+      <details className="manual-paste">
+        <summary>Lim inn svaret selv</summary>
+        <textarea value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Lim inn hele svaret fra Copilot her (Ctrl+V)" />
+        <div className="row end">
+          <button
+            onClick={async () => {
+              const t = await window.api.readClipboard()
+              setPaste(t)
+              accept(t, false)
+            }}
+          >
+            Hent fra utklippstavlen
+          </button>
+          <button className="primary" disabled={!paste.trim()} onClick={() => accept(paste, false)}>
+            Bruk svaret
+          </button>
+        </div>
+      </details>
+    </>
+  )
 
   return (
     <div className="modal-back">
       <div className="modal copilot">
         <header>
           <h2>{title}</h2>
-          <button className="close" onClick={onClose} aria-label="Lukk">
+          <button className="close" onClick={close} aria-label="Lukk">
             ×
           </button>
         </header>
@@ -137,111 +355,131 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
                   </ul>
                 </div>
               )}
-              <div className="row end">
-                {next && (
-                  <button className="primary" onClick={next.run}>
-                    {next.label}
+              {continuing && next ? (
+                <div className="row end">
+                  <span className="muted">Fortsetter med neste runde.</span>
+                  <button
+                    onClick={() => {
+                      continueAuto.current = false
+                      setContinuing(false)
+                      setRunAll(false)
+                    }}
+                  >
+                    Stopp her
                   </button>
-                )}
-                <button className={next ? '' : 'primary'} onClick={onClose}>
-                  Ferdig
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <ol className="steps">
-                <li>
-                  <div className="row">
-                    <button className="primary" onClick={openCopilot}>
-                      Åpne Copilot
+                </div>
+              ) : (
+                <div className="row end">
+                  {next && (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        if (mode === 'auto' && autoAvailable) continueAuto.current = true
+                        next.run()
+                      }}
+                    >
+                      {next.label}
                     </button>
-                    <span>
-                      Start en <strong>ny samtale</strong>, og velg <strong>Think Deeper</strong> (tenk grundig) og den beste modellen før du limer inn.
-                    </span>
-                  </div>
-                </li>
-                {plan.attachments.length > 0 && (
-                  <li>
-                    <strong>Legg ved disse filene i Copilot</strong> (dra dem inn i samtalen, eller bruk binders-knappen):
-                    <ul className="attach">
-                      {plan.attachments.map((a) => (
-                        <li key={a.id}>
-                          {a.label}{' '}
-                          <button className="link" onClick={() => window.api.showInFolder(a.file ?? a.location)}>
-                            Vis i mappe
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </li>
-                )}
-                <li>
-                  {multi ? (
-                    <p>
-                      Meldingen er delt i {plan.messages.length} deler fordi den er lang. Kopier og lim inn én om gangen (Ctrl+V, så Enter). Vent på at Copilot svarer
-                      «Mottatt» før du limer inn neste.
-                    </p>
-                  ) : (
-                    <p>Kopier meldingen, lim den inn i Copilot (Ctrl+V) og send.</p>
                   )}
-                  <div className="messages">
-                    {plan.messages.map((m, i) => (
-                      <div key={i} className={`message ${copied.includes(i) ? 'done' : ''}`}>
-                        <button className={copied.includes(i) ? '' : 'primary'} onClick={() => copy(i)}>
-                          {copied.includes(i) ? '✓ Kopiert' : 'Kopier'} {multi ? m.label.toLowerCase() : 'meldingen'}
-                        </button>
-                        <span className="muted small">{m.text.length.toLocaleString('nb-NO')} tegn</span>
-                        <button className="link" onClick={() => setShown(shown === i ? null : i)}>
-                          {shown === i ? 'Skjul' : 'Vis'}
-                        </button>
-                        {shown === i && <pre className="prompt-preview">{m.text}</pre>}
-                      </div>
-                    ))}
+                  <button className={next ? '' : 'primary'} onClick={close}>
+                    Ferdig
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : mode === 'auto' && autoAvailable ? (
+            <div className="auto">
+              {runState === 'idle' && steps.length === 0 && (
+                <>
+                  <p className="lead">
+                    Oppgaveverksted åpner Copilot-appen
+                    {files.length > 0 && !chatOpen.current ? `, legger ved ${files.length} fil${files.length === 1 ? '' : 'er'}` : ''}, sender meldingen og henter
+                    svaret. Du ser alt som skjer i Copilot.
+                  </p>
+                  <div className="row">
+                    <button className="primary big" onClick={() => void runAuto()}>
+                      Kjør i Copilot
+                    </button>
+                    {next && (
+                      <label className="inline">
+                        <input type="checkbox" checked={runAll} onChange={(e) => setRunAll(e.target.checked)} /> Kjør alle rundene etter hverandre
+                      </label>
+                    )}
                   </div>
-                </li>
-                <li>
-                  Når Copilot er ferdig: klikk <strong>Kopier</strong>-knappen under hele svaret (ikonet med to ark, til venstre for tommelen), ikke ikonet øverst i
-                  kodeblokken.{' '}
-                  {watching ? (
-                    <span className="watching">
-                      <span className="pulse" /> Programmet følger med på utklippstavlen og henter svaret selv.
-                    </span>
-                  ) : (
-                    <span>Lim det så inn under.</span>
-                  )}
-                  <label className="inline small">
-                    <input type="checkbox" checked={watching} onChange={(e) => setWatching(e.target.checked)} /> Hent svaret automatisk
-                  </label>
-                </li>
-              </ol>
-              {plan.notes.length > 0 && (
+                  <p className="muted small">Copilot legges foran mens den jobber. Oppgaveverksted kommer tilbake når svaret er hentet.</p>
+                </>
+              )}
+              {steps.length > 0 && (
+                <ol className="stepper">
+                  {steps.map((s) => (
+                    <li key={s.id} className={s.status}>
+                      <span className="mark">{s.status === 'done' ? '✓' : s.status === 'active' ? <span className="spinner" /> : ''}</span>
+                      <span>
+                        {s.text}
+                        {s.id === 'wait' && s.status === 'active' && <span className="muted"> ({clock(elapsed)})</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {runState === 'running' && <p className="muted small">Copilot ligger foran mens den jobber. La den ligge der; Oppgaveverksted kommer tilbake når svaret er hentet.</p>}
+              {runState === 'running' && next && (
+                <label className="inline small">
+                  <input type="checkbox" checked={runAll} onChange={(e) => setRunAll(e.target.checked)} /> Fortsett med neste runde når denne er ferdig
+                </label>
+              )}
+              {runWarnings.length > 0 && (
                 <div className="warnings">
-                  {plan.notes.map((n, i) => (
-                    <p key={i}>{n}</p>
+                  {runWarnings.map((w, i) => (
+                    <p key={i}>{w}</p>
                   ))}
                 </div>
               )}
-              <details className="manual-paste">
-                <summary>Lim inn svaret selv</summary>
-                <textarea value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Lim inn hele svaret fra Copilot her (Ctrl+V)" />
-                <div className="row end">
+              {error && <div className="error">{error}</div>}
+              <div className="row end">
+                {runState === 'running' && (
                   <button
-                    onClick={async () => {
-                      const t = await window.api.readClipboard()
-                      setPaste(t)
-                      accept(t, false)
+                    onClick={() => {
+                      continueAuto.current = false
+                      void window.api.cancelCopilot()
                     }}
                   >
-                    Hent fra utklippstavlen
+                    Avbryt
                   </button>
-                  <button className="primary" disabled={!paste.trim()} onClick={() => accept(paste, false)}>
-                    Bruk svaret
+                )}
+                {runState !== 'running' && steps.length > 0 && (
+                  <button className="primary" onClick={() => void runAuto()}>
+                    Prøv igjen
                   </button>
-                </div>
-              </details>
+                )}
+              </div>
+              {runState !== 'running' && (
+                <p className="switch">
+                  <button className="link" onClick={() => setMode('manual')}>
+                    Gjør det selv i Copilot i stedet
+                  </button>
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              {manual}
               {error && <div className="error">{error}</div>}
+              {autoAvailable && (
+                <p className="switch">
+                  <button className="link" onClick={() => setMode('auto')}>
+                    La programmet kjøre Copilot
+                  </button>
+                </p>
+              )}
             </>
+          )}
+          {plan.notes.length > 0 && !outcome?.ok && (
+            <div className="warnings">
+              {plan.notes.map((n, i) => (
+                <p key={i}>{n}</p>
+              ))}
+            </div>
           )}
         </div>
       </div>

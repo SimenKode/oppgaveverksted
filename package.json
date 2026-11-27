@@ -86,6 +86,12 @@
     "electronLanguages": [
       "nb",
       "en-US"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/copilot-auto.ps1",
+        "to": "copilot-auto.ps1"
+      }
     ]
   }
 }

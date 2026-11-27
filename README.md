@@ -16,16 +16,25 @@ Skrivebordsprogram for Windows 11 som hjelper faglærere å lage oppgaver og qui
 
 ## KI bare gjennom Copilot
 
-Programmet kontakter ingen KI-tjeneste selv. All KI-bruk skjer i Copilot, som du er
-logget inn i med jobbkontoen din:
+Programmet kontakter ingen KI-tjeneste selv. All KI-bruk skjer i Copilot-appen, der du
+er logget inn med kontoen din.
 
-1. Programmet lager en melding og kopierer den til utklippstavlen.
-2. Du limer den inn i Copilot (velg **Think Deeper** og den beste modellen) og sender.
-3. Du klikker **Kopier** under svaret i Copilot. Programmet følger med på
-   utklippstavlen og henter svaret selv. Du kan også lime det inn manuelt.
+I Windows kjører programmet Copilot-appen for deg når du klikker for eksempel **Lag
+oppgaver med Copilot**:
 
-Lange kilder deles opp i flere meldinger. Store filer kan du i stedet legge ved
-direkte i Copilot; da nevner meldingen bare filnavnet.
+1. Copilot åpnes og legges foran, med en ny samtale og **Think deeper**.
+2. Kildefilene legges ved, og meldingen limes inn og sendes.
+3. Når Copilot er ferdig, henter programmet svaret og kommer tilbake med resultatet.
+   Flere runder (og kvalitetskontroll i grupper) går etter hverandre i samme samtale.
+
+Du ser alt som skjer i Copilot, og kan avbryte når som helst. Programmet styrer appen
+gjennom Windows' egen tilgjengelighetsfunksjon (UI Automation), den samme som
+skjermlesere bruker. Det trenger ingen administratorrettigheter og ingen tilgang utover
+det du selv har.
+
+Vil du heller gjøre det selv, velg **Gjør det selv i Copilot i stedet**: da kopierer du
+meldingen inn i Copilot og svaret tilbake, og programmet henter svaret fra
+utklippstavlen.
 
 Det eneste programmet henter fra nettet, er sidene du selv legger til som kilder.
 

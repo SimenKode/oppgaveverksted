@@ -34,3 +34,25 @@ manglende riktig alternativ), men også falske funn fordi den ikke visste at pro
 legger til «(n rette svar)», hvordan WISEflow retter, og at feil elementer i klassifisering
 skal ligge uplassert. Dette står nå i meldingene. Reviderte versjoner fra Copilot kan endre
 poengene; sjekk totalsummen etter at du har tatt dem i bruk.
+
+## Automatisk kjøring (fra 27.11.2026)
+
+Programmet styrer Copilot-appen selv gjennom Windows UI Automation
+(`resources/copilot-auto.ps1`). Det som ble prøvd:
+
+| Vei | Resultat |
+| --- | --- |
+| `ms-copilot:` med tekst i adressen | Ikke mulig: adressen tar ikke imot en melding, og gir «Access is denied». |
+| Debug-port (`--remote-debugging-port`) på Copilot-appen | Virker bare med en egen profil, og da må man logge inn på nytt. Forkastet. |
+| UI Automation mot appen som er åpen | Virker med innloggingen man har. Skrivefeltet, modellvelgeren, «Upload files» og «Copy Response» er tilgjengelige. Valgt. |
+
+Det man må vite:
+
+- Chromium slår på tilgjengelighetstreet første gang det blir spurt. Skriptet venter til
+  skrivefeltet dukker opp.
+- Teksten limes inn med utklippstavlen (Ctrl+V); det som lå på utklippstavlen fra før,
+  legges tilbake etterpå.
+- Copilot må ligge foran mens den jobber: et vindu som er skjult bak andre, tegnes ikke,
+  og knappene under svaret kommer ikke. Programmet kommer tilbake selv når svaret er
+  hentet.
+- Navnene på knappene er på engelsk i appen; skriptet kjenner også de norske.

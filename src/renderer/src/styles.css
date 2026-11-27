@@ -180,12 +180,12 @@ input.num {
 }
 .project-title {
   flex: 1;
-  max-width: 420px;
+  min-width: 0;
   font-weight: 600;
   border-color: transparent;
-}
-.project-title:hover {
-  border-color: var(--line);
+  background: none;
+  text-align: left;
+  line-height: 1.25;
 }
 .topbar-actions {
   display: flex;
@@ -320,7 +320,11 @@ input.num {
   border-top: 1px solid var(--line);
   padding: 8px 0;
 }
+.source .row {
+  align-items: flex-start;
+}
 .source .kind {
+  padding-top: 7px;
   font-size: 11px;
   text-transform: uppercase;
   color: var(--muted);
@@ -473,14 +477,29 @@ table.types tr.dim td:first-child {
   overflow: auto;
 }
 .task-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin-bottom: 6px;
+}
+.task-head .task-title {
+  width: 100%;
+}
+.topic-field {
+  margin: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.topic-field .topic {
+  width: 100%;
+  color: var(--text);
 }
 .task-title {
   font-size: 18px;
   font-weight: 600;
-}
-.topic {
-  width: 180px;
 }
 .toolbar {
   margin-bottom: 12px;
@@ -612,9 +631,17 @@ table.types tr.dim td:first-child {
 }
 .option-text {
   width: 100%;
+  display: block;
+}
+.box-answer {
+  width: 260px;
+}
+.plus {
+  font-weight: 700;
 }
 .rationale {
   width: 100%;
+  display: block;
   margin-top: 3px;
   font-size: 12px;
   color: var(--muted);
@@ -912,4 +939,88 @@ table.class-items td.grow input {
 }
 .toast.feil {
   background: var(--bad);
+}
+
+/* Automatic Copilot run */
+.auto .lead {
+  margin-bottom: 12px;
+}
+.stepper {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 10px;
+}
+.stepper li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  color: var(--muted);
+}
+.stepper li.active {
+  color: var(--text);
+  font-weight: 600;
+}
+.stepper li.done {
+  color: var(--text);
+}
+.stepper .mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.stepper li.done .mark {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+.stepper li.active .mark {
+  border-color: var(--accent);
+}
+.spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.switch {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+/* Text that wraps instead of being cut off */
+textarea.grow-text {
+  resize: none;
+  overflow: hidden;
+  min-height: 32px;
+  line-height: 1.4;
+  font: inherit;
+}
+button {
+  white-space: normal;
+  text-align: center;
+}
+select {
+  max-width: 100%;
+}
+.task-head textarea.task-title {
+  font-size: 18px;
+  font-weight: 600;
+  width: 100%;
+}
+.topic-field textarea.topic {
+  flex: 1;
 }

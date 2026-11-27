@@ -1,10 +1,35 @@
 // Stand-in for the Electron bridge, so the window can be tried in an
 // ordinary browser during development (npm run dev:web). Never used in the app.
-import type { Api } from '@shared/api'
+import type { Api, CopilotEvent } from '@shared/api'
 import { defaultSettings } from '@shared/settings'
 
 let clip = ''
+const listeners = new Set<(e: CopilotEvent) => void>()
 const api: Api = {
+  copilotAutoAvailable: async () => true,
+  runCopilot: async (job) => {
+    const steps: [string, string][] = [
+      ['start', 'Finner Copilot'],
+      ['newchat', 'Starter en ny samtale'],
+      ['model', 'Velger Think deeper'],
+      ['attach', `Legger ved ${job.attachments.length} filer`],
+      ['send', 'Sender meldingen'],
+      ['wait', 'Copilot tenker og skriver'],
+      ['read', 'Henter svaret']
+    ]
+    for (const [id, text] of steps) {
+      if ((id === 'newchat' && !job.newChat) || (id === 'attach' && !job.attachments.length)) continue
+      listeners.forEach((l) => l({ event: 'step', id: id as never, text }))
+      await new Promise((r) => setTimeout(r, id === 'wait' ? 2500 : 500))
+    }
+    const reply = (window as unknown as { __autoReply?: string }).__autoReply
+    return reply ? { ok: true, text: reply } : { ok: false, code: 'dev', error: 'Ingen testsvar satt (window.__autoReply).' }
+  },
+  cancelCopilot: async () => undefined,
+  onCopilotEvent: (cb) => {
+    listeners.add(cb)
+    return () => listeners.delete(cb)
+  },
   getSettings: async () => ({ ...defaultSettings(), ...JSON.parse(localStorage.getItem('settings') || '{}') }),
   setSettings: async (s) => localStorage.setItem('settings', JSON.stringify(s)),
   openProject: async () => null,

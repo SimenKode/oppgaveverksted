@@ -7,9 +7,10 @@ owner's decisions; do not relax them without asking him.
 
 A desktop program for Windows 11 where lecturers produce tasks and quizzes
 for WISEflow (Learnosity item JSON) and Canvas (QTI 1.2 zip), plus Word
-documents for external review. Copilot is the only AI: the program writes
-prompts the lecturer pastes into Copilot, and reads the reply the lecturer
-copies back.
+documents for external review. Copilot is the only AI. On Windows the program drives the
+lecturer's own Copilot app through UI Automation
+(`resources/copilot-auto.ps1`, run by `src/main/copilotAuto.ts`); the manual
+copy-and-paste flow stays as a fallback.
 
 The users are lecturers, not developers. Everything they meet must be
 understandable without training: plain Norwegian, the same word for the
@@ -21,8 +22,12 @@ read, change or describe anything outside this folder here.
 ## Hard rules
 
 - **All AI goes through Copilot.** The program must never call an AI API or
-  send content to any AI service. The only network access is reading the
-  web pages the lecturer adds as sources.
+  send content to any AI service itself. It may only drive the Copilot app
+  the lecturer is signed in to, visibly and with a way to cancel. The only
+  network access of its own is reading the web pages the lecturer adds as
+  sources.
+- Never use `…` or `...` in button or menu labels, and never let text be cut
+  off: long values go in growing fields (`GrowText`), and buttons wrap.
 - **No administrator rights at runtime.** Write only to the user's own
   folders (`app.getPath('userData')`, files the lecturer picks). The
   installer is per-user (NSIS `perMachine: false`). No services, no HKLM

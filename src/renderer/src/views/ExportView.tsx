@@ -87,7 +87,7 @@ export function ExportView() {
               )
             }
           >
-            {busy === 'wf' ? 'Lager …' : 'Lagre WISEflow-fil …'}
+            {busy === 'wf' ? 'Lager fila' : 'Lagre WISEflow-fil'}
           </button>
           <div className="checklist">
             <strong>Husk i WISEflow:</strong>
@@ -108,7 +108,7 @@ export function ExportView() {
           <h2>Canvas</h2>
           <p>QTI-pakke (.zip) for import under Emneinnstillinger → Importer emneinnhold → «QTI .zip-fil».</p>
           <button className="primary" disabled={!!busy || !project.tasks.length} onClick={() => run('qti', () => window.api.saveFile(`${name} Canvas QTI.zip`, 'QTI-pakke', ['zip'], projectToQtiZip(project)))}>
-            {busy === 'qti' ? 'Lager …' : 'Lagre QTI-pakke …'}
+            {busy === 'qti' ? 'Lager fila' : 'Lagre QTI-pakke'}
           </button>
           <div className="checklist">
             <strong>Slik blir typene i Canvas:</strong>
@@ -133,13 +133,13 @@ export function ExportView() {
               disabled={!!busy || !project.tasks.length}
               onClick={() => run('docx1', async () => window.api.saveFile(`${name} med fasit.docx`, 'Word-dokument', ['docx'], await projectToDocx(project, { withAnswers: true })))}
             >
-              {busy === 'docx1' ? 'Lager …' : 'Med fasit og poenggivning …'}
+              {busy === 'docx1' ? 'Lager fila' : 'Med fasit og poenggivning'}
             </button>
             <button
               disabled={!!busy || !project.tasks.length}
               onClick={() => run('docx2', async () => window.api.saveFile(`${name} uten fasit.docx`, 'Word-dokument', ['docx'], await projectToDocx(project, { withAnswers: false })))}
             >
-              {busy === 'docx2' ? 'Lager …' : 'Uten fasit (slik kandidaten ser det) …'}
+              {busy === 'docx2' ? 'Lager fila' : 'Uten fasit (slik kandidaten ser det)'}
             </button>
           </div>
         </section>

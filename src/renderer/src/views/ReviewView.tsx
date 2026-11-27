@@ -74,7 +74,7 @@ export function ReviewView() {
                 </li>
               )
             })}
-            {issues.length > 40 && <li>… og {issues.length - 40} til.</li>}
+            {issues.length > 40 && <li>Og {issues.length - 40} til.</li>}
           </ul>
         )}
       </section>

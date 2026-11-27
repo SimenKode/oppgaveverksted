@@ -17,6 +17,10 @@ export interface Settings {
   reviewBatch: number
   /** Send pensum along with the quality check */
   sourcesInReview: boolean
+  /** Let the program drive the Copilot app itself (Windows) */
+  autoCopilot: boolean
+  /** Choose Think deeper in Copilot before sending */
+  thinkDeeper: boolean
   /** Watch the clipboard for Copilot's reply while a prompt is open */
   watchClipboard: boolean
   /** WISEflow user id for metadata.created_by in exports (optional) */
@@ -34,6 +38,8 @@ export const defaultSettings = (): Settings => ({
   perRound: 10,
   reviewBatch: 5,
   sourcesInReview: true,
+  autoCopilot: true,
+  thinkDeeper: true,
   watchClipboard: true,
   wiseflowUserId: null,
   answerKeyInNote: true
