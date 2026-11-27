@@ -1,0 +1,590 @@
+// WISEflow import/export. WISEflow's content bank is built on Learnosity, and
+// its JSON export is a list of Learnosity items: {"data": [item...], "metadata": {...}}.
+// Each item is one WISEflow section; definition.widgets gives the order of
+// its questions (widget_type "response") and features (passage).
+//
+// Field mapping that is confirmed by an export from WISEflow: mcq, longtextV2,
+// classification, imageclozeassociationV2, clozetext, association, sortlist.
+// Built from Learnosity's schema and not yet confirmed by a WISEflow round
+// trip: formulaessayV2, chemistryessayV2, drawing, fileupload,
+// imageclozedropdown, sharedpassage, instructor_stimulus. See docs/formater.md.
+
+import type {
+  ClassificationPart,
+  ClozePart,
+  DrawingPart,
+  EssayPart,
+  FileUploadPart,
+  ImageLabelPart,
+  ImageRef,
+  McqPart,
+  Part,
+  PassagePart,
+  Project,
+  RawPart,
+  Task
+} from '../model'
+import { clozeBlanks, clozeTemplate, labelPool, mcqStimulus, uid } from '../model'
+import { htmlToText, snippet, toHtml } from '../html'
+import { scoringFor } from '../scoring'
+
+type Json = Record<string, unknown>
+
+/** Names WISEflow shows for each widget (metadata.name in its export) */
+const WIDGET_NAMES: Record<string, string> = {
+  mcq: 'Blokk-UI',
+  longtextV2: 'Essay',
+  formulaessayV2: 'Matematisk essay',
+  chemistryessayV2: 'Kjemisk essay',
+  classification: 'Klassifisering',
+  imageclozeassociationV2: 'Merkelappbilde med dra og slipp',
+  imageclozedropdown: 'Merkelappbilde med rullgardin',
+  clozetext: 'Fyll ut tekst',
+  drawing: 'Tegning',
+  fileupload: 'Filopplastning',
+  sharedpassage: 'Passasje'
+}
+
+const ESSAY_FORMATTING = ['bold', 'italic', 'underline', '|', 'unorderedList', 'orderedList', 'charactermap']
+
+export interface WiseflowExportOptions {
+  /** WISEflow user id for metadata.created_by (optional) */
+  createdBy?: number
+  /** Also put the answer key in the item's author note */
+  answerKeyInNote?: boolean
+  /**
+   * Keep the ids from an earlier WISEflow import as item/widget references.
+   * Off by default: fresh references make WISEflow create new sections and
+   * never touch existing ones.
+   */
+  keepReferences?: boolean
+  now?: Date
+}
+
+function validation(p: Part, validResponse: unknown): Json {
+  const s = scoringFor(p)!
+  const v: Json = {
+    allow_negative_scores: false,
+    scoring_type: s.scoringType,
+    valid_response: { score: p.points, value: validResponse }
+  }
+  if (s.penalty > 0) v.penalty = s.penalty
+  if (s.scoringType === 'partialMatchV2') v.rounding = s.rounding
+  return v
+}
+
+function imageSrc(img: ImageRef | null): Json | null {
+  if (!img) return null
+  return { src: img.src, width: img.width, height: img.height, alt: img.alt || '' }
+}
+
+function extras(p: Part, data: Json): Json {
+  if (p.answerKey.trim()) data.instructor_stimulus = toHtml(p.answerKey)
+  return data
+}
+
+/** Learnosity question data for one part, or null for passages */
+export function partToLearnosity(p: Part): { type: string; widgetType: 'response' | 'feature'; data: Json } {
+  switch (p.type) {
+    case 'mcq': {
+      const values = p.options.map((_, i) => String(i))
+      const correct = p.options.flatMap((o, i) => (o.correct ? [values[i]] : []))
+      const data: Json = {
+        type: 'mcq',
+        stimulus: mcqStimulus(p),
+        options: p.options.map((o, i) => ({ label: toHtml(o.text).replace(/^<p>([\s\S]*)<\/p>$/, '$1'), value: values[i] })),
+        multiple_responses: correct.length > 1,
+        shuffle_options: p.shuffle,
+        ui_style: { choice_label: 'upper-alpha', type: 'block' },
+        validation: validation(p, correct)
+      }
+      return { type: 'mcq', widgetType: 'response', data: extras(p, data) }
+    }
+    case 'essay':
+    case 'mathessay':
+    case 'chemessay': {
+      const type = p.type === 'essay' ? 'longtextV2' : p.type === 'mathessay' ? 'formulaessayV2' : 'chemistryessayV2'
+      const data: Json = {
+        type,
+        stimulus: toHtml(p.stimulus),
+        submit_over_limit: true,
+        character_map: true,
+        formatting_options: ESSAY_FORMATTING,
+        validation: { max_score: p.points }
+      }
+      if (p.maxWords > 0) {
+        data.max_length = p.maxWords
+        data.show_word_limit = 'always'
+      } else {
+        data.max_length = 10000
+        data.show_word_limit = 'off'
+      }
+      data.show_word_count = p.showWordCount
+      if (p.type === 'mathessay') data.symbols = ['basic', 'greek']
+      return { type, widgetType: 'response', data: extras(p, data) }
+    }
+    case 'classification': {
+      const cols = Math.max(1, p.columns.length)
+      const rows = Math.max(1, p.rows.length)
+      const index = new Map(p.items.map((it, i) => [it.id, i]))
+      const value: number[][] = []
+      for (let c = 0; c < rows * cols; c++) {
+        value.push((p.cells[c] ?? []).map((id) => index.get(id)).filter((i): i is number => i !== undefined))
+      }
+      const ui: Json = { column_count: cols, column_titles: p.columns }
+      if (p.rows.length) {
+        ui.row_count = rows
+        ui.row_titles = p.rows
+        const longest = Math.max(...p.rows.map((r) => r.length))
+        ui.row_titles_width = `${Math.min(300, Math.max(120, longest * 8))}px`
+      }
+      const data: Json = {
+        type: 'classification',
+        stimulus: toHtml(p.stimulus),
+        possible_responses: p.items.map((i) => i.text),
+        ui_style: ui,
+        shuffle_options: p.shuffle,
+        validation: validation(p, value)
+      }
+      return { type: 'classification', widgetType: 'response', data: extras(p, data) }
+    }
+    case 'imagelabel': {
+      const containers = p.containers.map((c) => ({
+        x: round2(c.x),
+        y: round2(c.y),
+        width: `${round2(c.w)}%`,
+        height: `${round2(c.h)}%`,
+        aria_label: ''
+      }))
+      if (p.variant === 'drag') {
+        const data: Json = {
+          type: 'imageclozeassociationV2',
+          stimulus: toHtml(p.stimulus),
+          image: imageSrc(p.image),
+          possible_responses: labelPool(p),
+          response_containers: containers,
+          shuffle_options: p.shuffle,
+          validation: validation(
+            p,
+            p.containers.map((c) => [c.answer.trim()])
+          )
+        }
+        return { type: 'imageclozeassociationV2', widgetType: 'response', data: extras(p, data) }
+      }
+      const data: Json = {
+        type: 'imageclozedropdown',
+        stimulus: toHtml(p.stimulus),
+        image: imageSrc(p.image),
+        possible_responses: p.containers.map((c) => uniq([c.answer, ...c.choices])),
+        response_containers: containers,
+        validation: validation(
+          p,
+          p.containers.map((c) => c.answer.trim())
+        )
+      }
+      return { type: 'imageclozedropdown', widgetType: 'response', data: extras(p, data) }
+    }
+    case 'cloze': {
+      const data: Json = {
+        type: 'clozetext',
+        stimulus: toHtml(p.stimulus),
+        template: toHtml(clozeTemplate(p.text)),
+        case_sensitive: p.caseSensitive,
+        validation: validation(p, clozeBlanks(p.text))
+      }
+      return { type: 'clozetext', widgetType: 'response', data: extras(p, data) }
+    }
+    case 'drawing': {
+      const data: Json = {
+        type: 'drawing',
+        stimulus: toHtml(p.stimulus),
+        line_width: p.lineWidth,
+        line_color: p.lineColors,
+        validation: { max_score: p.points }
+      }
+      if (p.image) data.image = { source: p.image.src, width: p.image.width, height: p.image.height, alt: p.image.alt }
+      return { type: 'drawing', widgetType: 'response', data: extras(p, data) }
+    }
+    case 'fileupload': {
+      const data: Json = {
+        type: 'fileupload',
+        stimulus: toHtml(p.stimulus),
+        max_files: p.maxFiles,
+        validation: { max_score: p.points }
+      }
+      return { type: 'fileupload', widgetType: 'response', data: extras(p, data) }
+    }
+    case 'passage': {
+      const data: Json = {
+        type: 'sharedpassage',
+        heading: p.heading,
+        content: toHtml(p.stimulus)
+      }
+      if (/\\\(|\\\[|<math/.test(p.stimulus)) data.is_math = true
+      return { type: 'sharedpassage', widgetType: 'feature', data }
+    }
+    case 'raw': {
+      const w = p.widget as Json
+      return { type: p.learnosityType, widgetType: p.widgetType, data: (w.data as Json) ?? {} }
+    }
+  }
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+function uniq(a: string[]): string[] {
+  return [...new Set(a.map((s) => s.trim()).filter(Boolean))]
+}
+
+export function taskToItem(t: Task, opts: WiseflowExportOptions = {}): Json {
+  const widgets: Json[] = []
+  const questions: Json[] = []
+  const features: Json[] = []
+  for (const p of t.parts) {
+    const reference = opts.keepReferences && isUuid(p.id) ? p.id : uid()
+    const l = partToLearnosity(p)
+    widgets.push({ reference })
+    const name = WIDGET_NAMES[l.type] ?? (p.type === 'raw' ? ((p.widget as Json).metadata as Json | undefined)?.name : undefined) ?? l.type
+    const w = { type: l.type, widget_type: l.widgetType, reference, data: l.data, metadata: { name } }
+    if (l.widgetType === 'feature') features.push(w)
+    else questions.push(w)
+  }
+  const first = t.parts.find((p) => p.type !== 'passage') ?? t.parts[0]
+  const notes = opts.answerKeyInNote
+    ? t.parts
+        .filter((p) => p.answerKey.trim())
+        .map((p) => htmlToText(p.answerKey))
+        .join('\n\n')
+    : ''
+  return {
+    reference: opts.keepReferences && isUuid(t.id) ? t.id : uid(),
+    title: t.title || snippet(first?.stimulus ?? '', 60) || 'Oppgave',
+    description: '',
+    stimulus: first ? snippet(first.type === 'passage' ? first.stimulus : first.stimulus, 100) : '',
+    workflow: [],
+    metadata: [],
+    note: notes,
+    source: '',
+    definition: { widgets, template: 'dynamic' },
+    status: 'published',
+    questions,
+    features,
+    tags: []
+  }
+}
+
+export function projectToWiseflow(project: Project, opts: WiseflowExportOptions = {}): Json {
+  const now = opts.now ?? new Date()
+  const meta: Json = {
+    author_version: '4.8.1',
+    date_created: Math.floor(now.getTime() / 1000),
+    content: 'item'
+  }
+  if (opts.createdBy) meta.created_by = opts.createdBy
+  return { data: project.tasks.map((t) => taskToItem(t, opts)), metadata: meta }
+}
+
+function isUuid(s: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
+}
+
+// ---------------------------------------------------------------- import
+
+export interface ImportResult {
+  tasks: Task[]
+  warnings: string[]
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v))
+const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || d)
+const arr = <T = unknown>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+
+function answerKeyOf(d: Json): string {
+  const meta = (d.metadata as Json | undefined) ?? {}
+  return str(d.instructor_stimulus) || str(meta.author_comment) || str(meta.sample_answer)
+}
+
+function penaltyOf(d: Json): number | undefined {
+  const v = d.validation as Json | undefined
+  return v && typeof v.penalty === 'number' ? v.penalty : undefined
+}
+
+function scoreOf(d: Json): number {
+  const v = (d.validation as Json | undefined) ?? {}
+  if (typeof v.max_score === 'number') return v.max_score
+  const vr = (v.valid_response as Json | undefined) ?? {}
+  return num(vr.score, 1)
+}
+
+function validValue(d: Json): unknown[] {
+  const v = (d.validation as Json | undefined) ?? {}
+  const vr = (v.valid_response as Json | undefined) ?? {}
+  return arr(vr.value)
+}
+
+function stripCountNote(stim: string): string {
+  return stim.replace(/<p>\s*\(\d+ rette? svar\)\s*<\/p>\s*$/i, '').trim()
+}
+
+function imageFrom(d: Json, key = 'image'): ImageRef | null {
+  const im = d[key] as Json | undefined
+  if (!im) return null
+  const src = str(im.src || im.source)
+  if (!src) return null
+  return { src, width: num(im.width, 800), height: num(im.height, 600), alt: str(im.alt) }
+}
+
+export function widgetToPart(w: Json, warnings: string[], title: string): Part {
+  const type = str(w.type)
+  const d = ((w.data as Json | undefined) ?? {}) as Json
+  const base = { id: str(w.reference) || uid(), stimulus: str(d.stimulus), answerKey: answerKeyOf(d) }
+  switch (type) {
+    case 'mcq': {
+      const opts = arr<Json>(d.options)
+      const correct = new Set(validValue(d).map(str))
+      const part: McqPart = {
+        ...base,
+        type: 'mcq',
+        stimulus: stripCountNote(base.stimulus),
+        points: scoreOf(d),
+        options: opts.map((o) => ({ id: uid(), text: str(o.label), correct: correct.has(str(o.value)) })),
+        shuffle: d.shuffle_options === true,
+        announceCorrectCount: /\(\d+ rette? svar\)/i.test(base.stimulus)
+      }
+      return part
+    }
+    case 'longtextV2':
+    case 'longtext':
+    case 'shorttext':
+    case 'plaintext':
+    case 'formulaessayV2':
+    case 'chemistryessayV2': {
+      const t = type === 'formulaessayV2' ? 'mathessay' : type === 'chemistryessayV2' ? 'chemessay' : 'essay'
+      const max = num(d.max_length, 0)
+      const part: EssayPart = {
+        ...base,
+        type: t,
+        points: num(((d.validation as Json) ?? {}).max_score, 1),
+        maxWords: d.show_word_limit === 'off' || max >= 10000 ? 0 : max,
+        showWordCount: d.show_word_count !== false
+      }
+      return part
+    }
+    case 'classification': {
+      const ui = (d.ui_style as Json | undefined) ?? {}
+      const items = arr(d.possible_responses).map((t) => ({ id: uid(), text: str(t) }))
+      const columns = arr(ui.column_titles).map(str)
+      const rows = arr(ui.row_titles).map(str)
+      const value = validValue(d) as unknown[]
+      const cellCount = Math.max(1, columns.length) * Math.max(1, rows.length)
+      const cells: string[][] = Array.from({ length: cellCount }, (_, c) =>
+        arr(value[c])
+          .map((i) => items[num(i, -1)]?.id)
+          .filter((x): x is string => !!x)
+      )
+      const part: ClassificationPart = {
+        ...base,
+        type: 'classification',
+        points: scoreOf(d),
+        columns,
+        rows,
+        items,
+        cells,
+        shuffle: d.shuffle_options === true
+      }
+      return part
+    }
+    case 'association': {
+      // Matchliste → klassifisering with one row per prompt (the manual advises this)
+      const prompts = arr(d.stimulus_list).map(str)
+      const value = validValue(d).map(str)
+      const responses = arr(d.possible_responses).map(str)
+      const items = responses.map((t) => ({ id: uid(), text: t }))
+      const byText = new Map(items.map((i) => [i.text, i.id]))
+      warnings.push(`«${title}»: Matchliste er gjort om til Klassifisering, slik forfattermanualen anbefaler.`)
+      const part: ClassificationPart = {
+        ...base,
+        type: 'classification',
+        points: scoreOf(d),
+        columns: ['Svar'],
+        rows: prompts,
+        items,
+        cells: prompts.map((_, i) => (byText.get(value[i]) ? [byText.get(value[i])!] : [])),
+        shuffle: true
+      }
+      return part
+    }
+    case 'sortlist': {
+      const list = arr(d.list).map(str)
+      const order = validValue(d).map((v) => num(v, 0))
+      const items = list.map((t) => ({ id: uid(), text: t }))
+      warnings.push(`«${title}»: Sorteringsliste er gjort om til Klassifisering, slik forfattermanualen anbefaler.`)
+      const part: ClassificationPart = {
+        ...base,
+        type: 'classification',
+        points: scoreOf(d),
+        columns: ['Steg'],
+        rows: order.map((_, i) => `${i + 1}.`),
+        items,
+        cells: order.map((idx) => (items[idx] ? [items[idx].id] : [])),
+        shuffle: true
+      }
+      return part
+    }
+    case 'imageclozeassociationV2':
+    case 'imageclozeassociation': {
+      const value = validValue(d).map((v) => (Array.isArray(v) ? str(v[0]) : str(v)))
+      const pool = arr(d.possible_responses).map(str)
+      const containers = arr<Json>(d.response_containers).map((c, i) => ({
+        id: uid(),
+        x: num(c.x),
+        y: num(c.y),
+        w: parseFloat(str(c.width)) || 15,
+        h: parseFloat(str(c.height)) || 10,
+        answer: value[i] ?? '',
+        choices: []
+      }))
+      const used = new Set(value)
+      const part: ImageLabelPart = {
+        ...base,
+        type: 'imagelabel',
+        variant: 'drag',
+        points: scoreOf(d),
+        image: imageFrom(d),
+        imageDescription: '',
+        containers,
+        distractors: pool.filter((p) => !used.has(p)),
+        shuffle: d.shuffle_options === true
+      }
+      return part
+    }
+    case 'imageclozedropdown': {
+      const value = validValue(d).map(str)
+      const choices = arr(d.possible_responses).map((c) => arr(c).map(str))
+      const containers = arr<Json>(d.response_containers).map((c, i) => ({
+        id: uid(),
+        x: num(c.x),
+        y: num(c.y),
+        w: parseFloat(str(c.width)) || 15,
+        h: parseFloat(str(c.height)) || 10,
+        answer: value[i] ?? '',
+        choices: (choices[i] ?? []).filter((x) => x !== value[i])
+      }))
+      const part: ImageLabelPart = {
+        ...base,
+        type: 'imagelabel',
+        variant: 'dropdown',
+        points: scoreOf(d),
+        image: imageFrom(d),
+        imageDescription: '',
+        containers,
+        distractors: [],
+        shuffle: false
+      }
+      return part
+    }
+    case 'clozetext': {
+      const answers = validValue(d).map(str)
+      let i = 0
+      const template = str(d.template)
+        .replace(/<span[^>]*display:\s*none[^>]*>[\s\S]*?<\/span>/gi, '')
+        .replace(/\{\{response\}\}/g, () => `[[${answers[i++] ?? ''}]]`)
+      const part: ClozePart = {
+        ...base,
+        type: 'cloze',
+        points: scoreOf(d),
+        text: htmlToText(template),
+        caseSensitive: d.case_sensitive === true
+      }
+      return part
+    }
+    case 'drawing': {
+      const part: DrawingPart = {
+        ...base,
+        type: 'drawing',
+        points: num(((d.validation as Json) ?? {}).max_score, 1),
+        image: imageFrom(d),
+        imageDescription: '',
+        lineWidth: num(d.line_width, 5),
+        lineColors: arr(d.line_color).map(str).length ? arr(d.line_color).map(str) : ['#1565c0']
+      }
+      return part
+    }
+    case 'fileupload': {
+      const part: FileUploadPart = {
+        ...base,
+        type: 'fileupload',
+        points: num(((d.validation as Json) ?? {}).max_score, 1),
+        maxFiles: num(d.max_files, 1)
+      }
+      return part
+    }
+    case 'sharedpassage':
+    case 'passage': {
+      const part: PassagePart = {
+        ...base,
+        type: 'passage',
+        points: 0,
+        heading: str(d.heading),
+        stimulus: str(d.content)
+      }
+      return part
+    }
+    default: {
+      warnings.push(`«${title}»: Typen «${type}» kan ikke redigeres her, men blir med uendret ved eksport.`)
+      const part: RawPart = {
+        ...base,
+        type: 'raw',
+        points: scoreOf(d),
+        widget: w,
+        widgetType: str(w.widget_type) === 'feature' ? 'feature' : 'response',
+        learnosityType: type
+      }
+      return part
+    }
+  }
+}
+
+function describeValidation(type: string, penalty: number): string {
+  const kind = type === 'exactMatch' ? 'nøyaktig treff' : type === 'partialMatchElement' ? 'delvis treff per svar' : 'delvis treff'
+  return `${kind}, ${penalty > 0 ? 'minuspoeng ' + penalty : 'ingen minuspoeng'}`
+}
+
+/** The program always follows the manual's scoring rules; say so when an imported task changes. */
+function noteScoringChange(w: Json, part: Part, warnings: string[], title: string): void {
+  const rule = scoringFor(part)
+  if (!rule) return
+  const v = ((w.data as Json | undefined)?.validation as Json | undefined) ?? {}
+  const oldType = str(v.scoring_type) || 'exactMatch'
+  const oldPenalty = penaltyOf(w.data as Json) ?? 0
+  if (oldType === rule.scoringType && oldPenalty === rule.penalty) return
+  warnings.push(
+    `«${title}»: Poenggivningen følger nå reglene i forfattermanualen (${describeValidation(rule.scoringType, rule.penalty)}). Før: ${describeValidation(oldType, oldPenalty)}.`
+  )
+}
+
+export function wiseflowToTasks(json: unknown): ImportResult {
+  const warnings: string[] = []
+  const root = json as Json
+  const items = Array.isArray(root) ? (root as Json[]) : arr<Json>(root?.data)
+  if (!items.length) throw new Error('Fant ingen oppgaver i fila. Er det en eksport fra WISEflow?')
+  const tasks: Task[] = []
+  for (const item of items) {
+    const title = str(item.title) || 'Oppgave'
+    const all = [...arr<Json>(item.features), ...arr<Json>(item.questions)]
+    const byRef = new Map(all.map((w) => [str(w.reference), w]))
+    const order = arr<Json>((item.definition as Json | undefined)?.widgets).map((w) => str(w.reference))
+    const ordered = order.map((r) => byRef.get(r)).filter((w): w is Json => !!w)
+    for (const w of all) if (!ordered.includes(w)) ordered.push(w)
+    const parts = ordered.map((w) => {
+      const part = widgetToPart(w, warnings, title)
+      noteScoringChange(w, part, warnings, title)
+      return part
+    })
+    const m = title.match(/^(.+?)\s+-\s+/)
+    tasks.push({ id: str(item.reference) || uid(), title, topic: m ? m[1] : '', parts })
+  }
+  return { tasks, warnings }
+}

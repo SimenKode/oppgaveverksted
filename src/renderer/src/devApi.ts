@@ -1,0 +1,56 @@
+// Stand-in for the Electron bridge, so the window can be tried in an
+// ordinary browser during development (npm run dev:web). Never used in the app.
+import type { Api } from '@shared/api'
+import { defaultSettings } from '@shared/settings'
+
+let clip = ''
+const api: Api = {
+  getSettings: async () => ({ ...defaultSettings(), ...JSON.parse(localStorage.getItem('settings') || '{}') }),
+  setSettings: async (s) => localStorage.setItem('settings', JSON.stringify(s)),
+  openProject: async () => null,
+  saveProject: async (path) => path ?? 'C:\\Users\\deg\\Documents\\quiz.oppgaver.json',
+  readAutosave: async () => localStorage.getItem('autosave'),
+  writeAutosave: async (c) => localStorage.setItem('autosave', c),
+  saveFile: async (name, _f, _e, data) => {
+    const blob = new Blob([typeof data === 'string' ? data : new Uint8Array(data)])
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = name
+    a.click()
+    return name
+  },
+  pickSourceFiles: async () => ['C:\\Users\\deg\\Documents\\pensum-kapittel-3.pdf'],
+  readSourceFile: async (p) => `Eksempeltekst fra ${p}.\n\nVann består av hydrogen og oksygen. Det fryser ved 0 °C.`,
+  fetchUrl: async (url) => ({ title: 'Emnebeskrivelse (eksempel)', text: 'Læringsutbytte: Kandidaten kan gjøre rede for vannets egenskaper.', url }),
+  pickImage: async () => {
+    const c = document.createElement('canvas')
+    c.width = 600
+    c.height = 400
+    const g = c.getContext('2d')!
+    g.fillStyle = '#eef3f8'
+    g.fillRect(0, 0, 600, 400)
+    g.strokeStyle = '#7a8aa0'
+    for (let x = 0; x < 600; x += 50) g.strokeRect(x, 0, 50, 400)
+    g.fillStyle = '#333'
+    g.font = '20px sans-serif'
+    g.fillText('Eksempelbilde', 220, 200)
+    return { dataUrl: c.toDataURL('image/png'), name: 'eksempel.png' }
+  },
+  readClipboard: async () => clip,
+  writeClipboard: async (t) => {
+    clip = t
+    try {
+      await navigator.clipboard.writeText(t)
+    } catch {
+      /* not allowed in this context */
+    }
+  },
+  openCopilot: async () => undefined,
+  showInFolder: async () => undefined,
+  openExternal: async (u) => void window.open(u),
+  appInfo: async () => ({ version: 'dev', platform: 'web', userData: '(nettleser)' })
+}
+;(window as unknown as { api: Api }).api = api
+;(window as unknown as { __setClipboard: (t: string) => void }).__setClipboard = (t: string) => {
+  clip = t
+}

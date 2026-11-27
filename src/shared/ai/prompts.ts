@@ -1,0 +1,434 @@
+// Prompts for Copilot. All AI use goes through Copilot: the program only
+// writes the text the lecturer pastes into Copilot, and reads the reply the
+// lecturer copies back. Long source material is split into several messages.
+
+import type { Order, Project, QuestionType, Source, Task, TypeOrder } from '../model'
+import { TYPE_LABELS } from '../model'
+import type { Settings } from '../settings'
+import { AI_TYPE_NAMES, taskToAi } from './schema'
+import { MARKER_KEY } from './parse'
+import { fmt } from '../scoring'
+
+export interface PromptMessage {
+  /** Short label shown on the copy button */
+  label: string
+  text: string
+}
+
+export interface PromptPlan {
+  messages: PromptMessage[]
+  /** Files the lecturer must attach in Copilot themselves */
+  attachments: Source[]
+  /** Notes for the lecturer (e.g. material was shortened) */
+  notes: string[]
+}
+
+// ------------------------------------------------------------ sources
+
+interface Block {
+  title: string
+  text: string
+}
+
+function sourceBlocks(project: Project, settings: Settings, notes: string[]): { blocks: Block[]; attachments: Source[] } {
+  const used = project.sources.filter((s) => s.include && (s.mode === 'attach' || (s.status === 'ready' && s.text.trim())))
+  const attachments = used.filter((s) => s.mode === 'attach')
+  const textual = used
+    .filter((s) => s.mode === 'text')
+    .sort((a, b) => (a.role === b.role ? 0 : a.role === 'course' ? -1 : 1))
+  const total = textual.reduce((n, s) => n + s.text.length, 0)
+  const budget = settings.maxSourceChars
+  const blocks = textual.map((s) => {
+    let text = s.text.trim()
+    if (total > budget && budget > 0) {
+      const share = Math.max(1500, Math.floor((s.text.length / total) * budget))
+      if (text.length > share) {
+        text = text.slice(0, share) + '\n[… resten er utelatt for å holde meldingen kort …]'
+        notes.push(`«${s.label}» ble forkortet til ${share.toLocaleString('nb-NO')} tegn. Legg heller ved fila i Copilot om hele teksten trengs.`)
+      }
+    }
+    const kind = s.role === 'course' ? 'Emnebeskrivelse' : 'Pensum'
+    return { title: `${kind}: ${s.label}`, text }
+  })
+  return { blocks, attachments }
+}
+
+function attachmentLines(att: Source[]): string {
+  if (!att.length) return ''
+  return (
+    'Jeg har lagt ved disse filene i samtalen. Bruk dem som kildemateriale:\n' +
+    att.map((s) => `- ${s.label} (${s.role === 'course' ? 'emnebeskrivelse' : 'pensum'})`).join('\n')
+  )
+}
+
+/**
+ * Split into messages that each fit maxMessageChars. If everything fits in
+ * one, return one. Otherwise send the material first, then the task.
+ */
+function packMessages(head: string, blocks: Block[], task: string, settings: Settings, what: string): PromptMessage[] {
+  const material = blocks.map((b) => `### ${b.title}\n${b.text}`).join('\n\n')
+  const single = [head, material ? `## Kildemateriale\n\n${material}` : '', task].filter(Boolean).join('\n\n')
+  if (single.length <= settings.maxMessageChars || !material) {
+    return [{ label: 'Melding', text: single }]
+  }
+  const room = settings.maxMessageChars - 400
+  const chunks: string[] = []
+  let cur = ''
+  for (const b of blocks) {
+    let text = `### ${b.title}\n${b.text}`
+    while (text.length) {
+      const space = room - cur.length
+      if (text.length <= space) {
+        cur += (cur ? '\n\n' : '') + text
+        text = ''
+      } else {
+        if (space < 1000 && cur) {
+          chunks.push(cur)
+          cur = ''
+          continue
+        }
+        // Cut at a paragraph or sentence boundary close to the limit
+        let cut = text.lastIndexOf('\n', space)
+        if (cut < space * 0.6) cut = text.lastIndexOf('. ', space) + 1
+        if (cut < space * 0.6) cut = space
+        cur += (cur ? '\n\n' : '') + text.slice(0, cut)
+        chunks.push(cur)
+        cur = ''
+        text = `### ${b.title} (fortsatt)\n` + text.slice(cut).trimStart()
+      }
+    }
+  }
+  if (cur) chunks.push(cur)
+  const n = chunks.length
+  const msgs: PromptMessage[] = chunks.map((c, i) => ({
+    label: `Del ${i + 1} av ${n + 1}`,
+    text:
+      `Dette er del ${i + 1} av ${n} av kildematerialet til ${what}. ` +
+      `Les det nøye, men ikke gjør noe med det ennå. Svar bare: «Mottatt del ${i + 1} av ${n}».\n\n` +
+      c
+  }))
+  msgs.push({
+    label: `Del ${n + 1} av ${n + 1}: oppdraget`,
+    text: `${head}\n\nDu har fått kildematerialet i de ${n} forrige meldingene (del 1–${n}). Bruk alt sammen.\n\n${task}`
+  })
+  return msgs
+}
+
+// ------------------------------------------------------------ generation
+
+/** Expand the order into one slot per task, in order */
+export function expandOrder(order: Order): TypeOrder[] {
+  return order.types.flatMap((t) => Array.from({ length: Math.max(0, t.count) }, () => ({ ...t, count: 1 })))
+}
+
+export function roundCount(order: Order, settings: Settings): number {
+  return Math.max(1, Math.ceil(expandOrder(order).length / settings.perRound))
+}
+
+function groupSlots(slots: TypeOrder[]): TypeOrder[] {
+  const out: TypeOrder[] = []
+  for (const s of slots) {
+    const g = out.find((o) => o.type === s.type && o.points === s.points)
+    if (g) g.count++
+    else out.push({ ...s })
+  }
+  return out
+}
+
+const TYPE_RULES: Record<Exclude<QuestionType, 'raw'>, (o: Order) => string[]> = {
+  mcq: (o) => [
+    o.correctAnswers === 'en'
+      ? 'Nøyaktig ett riktig alternativ per oppgave.'
+      : o.correctAnswers === 'flere'
+        ? 'To eller flere riktige alternativer per oppgave.'
+        : 'Bland oppgaver med ett og med flere riktige alternativer.',
+    `Antall alternativer: n riktige + ${o.wrongOptionsExtra} gale (eksempel: 2 riktige gir ${2 + o.wrongOptionsExtra} alternativer). Flere gode gale alternativer gjør det vanskeligere å gjette.`,
+    'Alle alternativer skal ha omtrent samme lengde, grammatiske form og presisjonsnivå. Det riktige skal ikke skille seg ut, og ingen alternativer skal overlappe eller utelukke hverandre logisk.',
+    'Ikke bruk «alle de ovennevnte», «ingen av de ovennevnte», «både A og B» eller doble negasjoner.',
+    o.announceCorrectCount
+      ? 'Ikke skriv antall riktige svar i oppgaveteksten; programmet legger til «(n rette svar)» selv.'
+      : 'Ikke oppgi antall riktige svar i oppgaveteksten.',
+    'Gi hvert alternativ en kort «begrunnelse»: hvorfor det er riktig, eller hvilken misforståelse det fanger.'
+  ],
+  essay: (o) => [
+    `Åpne spørsmål der kandidaten må forklare, drøfte eller begrunne. Ordgrense: ${o.essayMaxWords} ord (feltet «maks_ord»).`,
+    'Spørsmålet må kunne besvares godt innenfor ordgrensen.',
+    '«fasit» skal være et løsningsforslag med vurderingskriterier: hva som gir full, delvis og ingen uttelling.'
+  ],
+  mathessay: () => [
+    'Beregningsoppgave der alle tall og formler kandidaten trenger, står i oppgaveteksten eller i en passasje.',
+    '«fasit» skal vise hele utregningen med mellomregninger og svar med enhet, og hvordan delpoeng gis.',
+    'Skriv formler som vanlig tekst (f.eks. F = m * a, x^2, sqrt(x)).'
+  ],
+  chemessay: () => [
+    'Oppgave med kjemiske formler eller reaksjonsligninger. All nødvendig informasjon skal stå i oppgaveteksten.',
+    '«fasit» skal vise riktig ligning/utregning og hvordan delpoeng gis.'
+  ],
+  classification: () => [
+    'Kandidaten drar elementer til riktig kolonne (og eventuelt rad). Bruk 2–4 kolonner, og rader bare når en tabell er naturlig.',
+    '4–10 elementer. Hvert element hører hjemme på nøyaktig ett sted, og plasseringen skal være faglig entydig.',
+    'Ta med 1–3 «feil_elementer» som ikke hører hjemme noe sted, når det gir en bedre oppgave.',
+    'Elementene skal være korte (et begrep, en formel eller en kort påstand).'
+  ],
+  cloze: () => [
+    'En tekst med tomme felt der kandidaten skriver inn svaret. Skriv hvert felt som [[svar]] direkte i «tekst».',
+    'Svarene skal være entydige og korte (ett ord, et tall eller en kort term), slik at automatisk retting fungerer. Unngå felt der synonymer også er riktige.',
+    'Oppgi tall uten enhet i feltet, og skriv enheten etter feltet i teksten.'
+  ],
+  imagelabel: () => [
+    'Kandidaten plasserer merkelapper på et bilde. Programmet kan ikke lage bilder: beskriv i «bildebeskrivelse» nøyaktig hva bildet skal vise, slik at faglæreren kan tegne eller finne det.',
+    'For hver merkelapp: «svar» (teksten) og «plassering» (hvor på bildet boksen skal stå).',
+    'Variant «dra»: ta med 1–3 «feil_merkelapper». Variant «rullgardin»: gi hver boks 3–5 «valg».'
+  ],
+  drawing: () => [
+    'Kandidaten tegner eller skisserer (f.eks. graf, kraftdiagram, deformasjon). Beskriv eventuelt bakgrunnsbilde i «bildebeskrivelse».',
+    '«fasit» skal beskrive en riktig tegning og hva som gir uttelling.'
+  ],
+  fileupload: () => ['Kandidaten laster opp en fil. Si tydelig i oppgaveteksten hva fila skal inneholde og hvilket format.'],
+  passage: () => [
+    'Passasje er en felles informasjonstekst øverst i en sammensatt oppgave (a, b, c …). Den gir ikke poeng.',
+    'Bruk den som første del i «deler», etterfulgt av deloppgavene.'
+  ]
+}
+
+const EXAMPLES: Record<Exclude<QuestionType, 'raw'>, Record<string, unknown>> = {
+  mcq: {
+    type: 'flervalg',
+    oppgavetekst: 'Hvilke påstander om … er riktige?',
+    poeng: 1,
+    alternativer: [
+      { tekst: '…', riktig: true, begrunnelse: '…' },
+      { tekst: '…', riktig: false, begrunnelse: '…' }
+    ],
+    fasit: 'Riktig: … fordi … (pensum kap. …)'
+  },
+  essay: { type: 'essay', oppgavetekst: 'Forklar …', poeng: 2, maks_ord: 150, fasit: 'Løsningsforslag: … Full uttelling: … Delvis: … Ingen: …' },
+  mathessay: { type: 'matematisk_essay', oppgavetekst: 'Beregn …', poeng: 2, maks_ord: 0, fasit: 'Utregning: … Svar: … Delpoeng: …' },
+  chemessay: { type: 'kjemisk_essay', oppgavetekst: 'Skriv reaksjonsligningen for …', poeng: 2, maks_ord: 0, fasit: '…' },
+  classification: {
+    type: 'klassifisering',
+    oppgavetekst: 'Plasser … i riktig kategori.',
+    poeng: 1,
+    kolonner: ['Kategori A', 'Kategori B'],
+    rader: [],
+    plasseringer: [
+      { element: '…', kolonne: 'Kategori A' },
+      { element: '…', kolonne: 'Kategori B' }
+    ],
+    feil_elementer: ['…'],
+    fasit: '…'
+  },
+  cloze: { type: 'fyll_inn', oppgavetekst: 'Fyll inn det som mangler.', poeng: 1, tekst: 'Vann koker ved [[100]] °C ved havnivå.', fasit: '…' },
+  imagelabel: {
+    type: 'merkelappbilde',
+    variant: 'dra',
+    oppgavetekst: 'Plasser riktig betegnelse på figuren.',
+    poeng: 1,
+    bildebeskrivelse: 'Snitt av … sett fra siden, med …',
+    merkelapper: [{ svar: '…', plassering: 'øverst til venstre, ved …' }],
+    feil_merkelapper: ['…'],
+    fasit: '…'
+  },
+  drawing: { type: 'tegning', oppgavetekst: 'Tegn …', poeng: 1, bildebeskrivelse: '…', fasit: '…' },
+  fileupload: { type: 'filopplasting', oppgavetekst: 'Last opp …', poeng: 1, maks_filer: 1, fasit: '…' },
+  passage: { type: 'passasje', overskrift: 'Oppgaveinformasjon', innhold: 'Felles informasjon for deloppgavene …' }
+}
+
+function schemaExample(types: QuestionType[]): string {
+  const wanted = [...new Set(types)].filter((t): t is Exclude<QuestionType, 'raw'> => t !== 'raw')
+  const tasks = wanted
+    .filter((t) => t !== 'passage')
+    .map((t) => ({ tittel: 'Kort, beskrivende tittel', tema: 'Tema i emnet', deler: [EXAMPLES[t]] }))
+  if (wanted.includes('passage')) {
+    tasks.push({ tittel: 'Sammensatt oppgave', tema: '…', deler: [EXAMPLES.passage, EXAMPLES.essay] })
+  }
+  return JSON.stringify({ [MARKER_KEY]: 'oppgaver', oppgaver: tasks }, null, 2)
+}
+
+function courseName(p: Project): string {
+  const name = [p.courseCode, p.title].filter(Boolean).join(' ')
+  return name ? `emnet ${name}` : 'emnet'
+}
+
+export function buildGenerationPlan(project: Project, settings: Settings, round = 0): PromptPlan {
+  const notes: string[] = []
+  const o = project.order
+  const slots = expandOrder(o)
+  const rounds = Math.max(1, Math.ceil(slots.length / settings.perRound))
+  const r = Math.min(Math.max(0, round), rounds - 1)
+  const mine = groupSlots(slots.slice(r * settings.perRound, (r + 1) * settings.perRound))
+  const total = mine.reduce((n, t) => n + t.count, 0)
+  const types = mine.map((t) => t.type)
+  const { blocks, attachments } = sourceBlocks(project, settings, notes)
+  if (!blocks.length && !attachments.length) notes.push('Ingen kilder er tatt med. Legg til emnebeskrivelse og pensum for bedre oppgaver.')
+
+  const head = [
+    '# Oppgaveverksted: bestilling av oppgaver',
+    `Du er en erfaren faglærer og eksamensforfatter ved et norsk universitet. Du skal lage oppgaver til en digital prøve i ${courseName(project)}${project.semester ? ` (${project.semester})` : ''}. Oppgavene brukes i WISEflow og Canvas.`,
+    'Tenk grundig gjennom faginnholdet før du svarer. Kontroller at hver fasit er faglig riktig ut fra kildematerialet, og at ingen gale alternativer også kan forsvares som riktige.',
+    attachmentLines(attachments)
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  const existing = project.tasks.filter((t) => t.title.trim())
+  const lines: string[] = []
+  lines.push('## Bestilling')
+  lines.push(
+    `Lag ${total} oppgave${total === 1 ? '' : 'r'}${rounds > 1 ? ` (runde ${r + 1} av ${rounds})` : ''}:`
+  )
+  for (const t of mine) lines.push(`- ${t.count} × ${TYPE_LABELS[t.type]}, ${fmt(t.points)} poeng hver`)
+  lines.push('')
+  lines.push(`Taksonominivå (Bloom): ${o.levels.join(', ') || 'blandet'}. Fordel oppgavene på disse nivåene.`)
+  lines.push(`Vanskegrad: ${o.difficulty}.`)
+  if (o.audience.trim()) lines.push(`Målgruppe: ${o.audience.trim()}.`)
+  lines.push(`Språk i oppgavene: ${o.language}.`)
+  if (o.focus.trim()) lines.push(`Faglig fokus: ${o.focus.trim()}`)
+  if (o.extra.trim()) lines.push(`Tilleggsønsker fra faglæreren: ${o.extra.trim()}`)
+  if (existing.length) {
+    lines.push('')
+    lines.push('Disse oppgavene finnes allerede. Ikke lag oppgaver som overlapper med dem:')
+    for (const t of existing.slice(0, 80)) lines.push(`- ${t.title}`)
+  }
+
+  lines.push('')
+  lines.push('## Krav til alle oppgaver')
+  lines.push(
+    [
+      '- Hver oppgave skal måle et læringsutbytte fra emnebeskrivelsen og bygge på pensum. Ikke spør om detaljer som ikke står i kildene.',
+      '- Oppgaveteksten skal være entydig: én faglig forsvarlig tolkning og ett sett riktige svar.',
+      '- Ingen hint i formuleringene (gjentatte ord fra spørsmålet, grammatiske signaler, det lengste alternativet er riktig o.l.).',
+      '- Skriv kort og presist, med det samme fagspråket som pensum bruker.',
+      '- Kandidaten skal ikke kunne få poeng ved å gjette eller krysse av for alt.',
+      '- «fasit» er for sensor og vises aldri for kandidaten: begrunn svaret og vis til pensum (kapittel eller side når det er mulig).'
+    ].join('\n')
+  )
+  lines.push('')
+  lines.push('## Krav per oppgavetype')
+  for (const t of [...new Set(types)]) {
+    if (t === 'raw') continue
+    lines.push(`### ${TYPE_LABELS[t]} (type «${AI_TYPE_NAMES[t]}»)`)
+    for (const rule of TYPE_RULES[t](o)) lines.push(`- ${rule}`)
+  }
+  if (types.includes('mcq') && o.distractorQuality.trim()) {
+    lines.push('')
+    lines.push(`Om de gale alternativene: ${o.distractorQuality.trim()}`)
+  }
+
+  lines.push('')
+  lines.push('## Svarformat')
+  lines.push(
+    'Svar med nøyaktig én kodeblokk merket json og ingen tekst før eller etter. ' +
+      'JSON-en skal ha samme oppbygging som malen under. Feltet «' +
+      MARKER_KEY +
+      '» skal stå med verdien «oppgaver». Hver oppgave har «tittel», «tema» og en liste «deler» (vanligvis én del). ' +
+      'Skriv vanlig tekst (ingen HTML eller Markdown) i alle felt. Bruk bare typene som er bestilt.'
+  )
+  lines.push('```json\n' + schemaExample(types) + '\n```')
+
+  const messages = packMessages(head, blocks, lines.join('\n'), settings, 'en oppgavebestilling')
+  return { messages, attachments, notes }
+}
+
+// ------------------------------------------------------------ quality check
+
+export function numberedTasksJson(tasks: Task[]): string {
+  return JSON.stringify(
+    { oppgaver: tasks.map((t, i) => ({ nr: i + 1, ...taskToAi(t) })) },
+    null,
+    2
+  )
+}
+
+export function buildReviewPlan(project: Project, settings: Settings, tasks: Task[] = project.tasks): PromptPlan {
+  const notes: string[] = []
+  const { blocks, attachments } = settings.sourcesInReview
+    ? sourceBlocks(project, settings, notes)
+    : { blocks: [] as Block[], attachments: [] as Source[] }
+  const o = project.order
+
+  const head = [
+    '# Oppgaveverksted: kvalitetskontroll',
+    `Du er en erfaren sensor og fagfelle i ${courseName(project)}. Du skal kvalitetssikre et oppgavesett før det brukes på en digital prøve i WISEflow eller Canvas.`,
+    'Vær grundig og kritisk. Tenk gjennom hver oppgave som en svak, en middels og en sterk student ville gjort, før du svarer.',
+    attachmentLines(attachments)
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  const lines: string[] = []
+  lines.push('## Kontroller hver oppgave for')
+  lines.push(
+    [
+      '1. Faglig korrekthet: Er fasiten riktig? Kan noen gale alternativer forsvares som riktige, eller er noen riktige egentlig gale?',
+      '2. Entydighet: Kan oppgaven tolkes på mer enn én måte? Er plasseringene i klassifisering og svarene i fyll-inn entydige?',
+      `3. Gale alternativer i flervalg: Er de troverdige? Har de samme lengde og form som de riktige? Er det n + ${o.wrongOptionsExtra} alternativer for n riktige? Gir noe formuleringen svaret bort?`,
+      '4. Nivå: Passer oppgaven til læringsutbyttet og ønsket nivå' +
+        (o.levels.length ? ` (${o.levels.join(', ')}, vanskegrad ${o.difficulty})` : '') +
+        '?',
+      '5. Språk: Er teksten klar, kort og uten unødvendig vanskelige ord? Rettskriving?',
+      '6. Poeng: Er vektingen rimelig (skriveoppgaver bør gi mer enn lukkede oppgaver)? Kan noen få poeng ved å gjette eller krysse av for alt?',
+      '7. Fasit og sensorveiledning: Er den god nok til at en annen sensor kan rette likt?'
+    ].join('\n')
+  )
+  lines.push('Vurder også settet som helhet: dekning av emnet, variasjon, overlapp mellom oppgaver og samlet arbeidsmengde.')
+  lines.push('')
+  lines.push('## Svarformat')
+  lines.push(
+    `Svar med nøyaktig én kodeblokk merket json og ingen tekst før eller etter. Feltet «${MARKER_KEY}» skal ha verdien «kontroll». ` +
+      'Ta med alle oppgavene i «oppgaver», også de som er i orden (alvorlighet «ok»). ' +
+      'Når en oppgave har problemer du kan rette, legg en forbedret versjon i «revidert», med samme oppbygging som oppgaven du fikk (tittel, tema, deler). ' +
+      'Skriv vanlig tekst uten HTML eller Markdown.'
+  )
+  lines.push(
+    '```json\n' +
+      JSON.stringify(
+        {
+          [MARKER_KEY]: 'kontroll',
+          helhetsvurdering: 'Kort vurdering av hele settet …',
+          samlet_nivå: 'god | middels | svak',
+          oppgaver: [
+            {
+              nr: 1,
+              tittel: '…',
+              alvorlighet: 'ok | mindre | alvorlig',
+              problemer: ['…'],
+              forslag: ['…'],
+              revidert: { tittel: '…', tema: '…', deler: ['… samme format som i oppgavesettet …'] }
+            }
+          ]
+        },
+        null,
+        2
+      ) +
+      '\n```'
+  )
+  lines.push('')
+  lines.push(`## Oppgavesettet (${tasks.length} oppgaver)`)
+  lines.push('Feltet «fasit» er sensorens fasit og vises ikke for kandidaten.')
+  lines.push('```json\n' + numberedTasksJson(tasks) + '\n```')
+
+  const messages = packMessages(head, blocks, lines.join('\n'), settings, 'en kvalitetskontroll')
+  // The task list itself may exceed one message; warn rather than split JSON.
+  const last = messages[messages.length - 1]
+  if (last.text.length > settings.maxMessageChars) {
+    notes.push(
+      `Meldingen med oppgavesettet er ${last.text.length.toLocaleString('nb-NO')} tegn, over grensen på ${settings.maxMessageChars.toLocaleString('nb-NO')}. Kontroller færre oppgaver om gangen (velg dem i lista).`
+    )
+  }
+  return { messages, attachments, notes }
+}
+
+// ------------------------------------------------------------ improve one task
+
+export function buildImprovePlan(project: Project, _settings: Settings, task: Task, wish: string): PromptPlan {
+  const text = [
+    '# Oppgaveverksted: forbedre én oppgave',
+    `Du er en erfaren faglærer og eksamensforfatter i ${courseName(project)}. Forbedre oppgaven under.`,
+    `Hva faglæreren ønsker: ${wish.trim() || 'Gjør oppgaven tydeligere og faglig sterkere, med bedre gale alternativer og en god fasit.'}`,
+    'Behold oppgavetypen med mindre ønsket sier noe annet. Kontroller at fasiten er faglig riktig.',
+    `Svar med nøyaktig én kodeblokk merket json og ingen tekst før eller etter, med «${MARKER_KEY}»: «oppgaver» og oppgaven i lista «oppgaver», i samme format som du får den. Skriv vanlig tekst uten HTML eller Markdown.`,
+    '```json\n' + JSON.stringify({ [MARKER_KEY]: 'oppgaver', oppgaver: [taskToAi(task)] }, null, 2) + '\n```'
+  ].join('\n\n')
+  return { messages: [{ label: 'Melding', text }], attachments: [], notes: [] }
+}

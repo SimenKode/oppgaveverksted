@@ -1,0 +1,70 @@
+// Program settings (stored per Windows user in %APPDATA%, never in a project).
+
+export type CopilotTarget = 'app' | 'web' | 'custom'
+
+export interface Settings {
+  /** How "Åpne Copilot" opens Copilot */
+  copilotTarget: CopilotTarget
+  /** URI or https address when copilotTarget is 'custom' */
+  copilotCustom: string
+  /** Max characters in one message pasted into Copilot */
+  maxMessageChars: number
+  /** Max characters of source text (emne + pensum) in total per prompt */
+  maxSourceChars: number
+  /** How many tasks Copilot is asked for in one round */
+  perRound: number
+  /** Send pensum along with the quality check */
+  sourcesInReview: boolean
+  /** Watch the clipboard for Copilot's reply while a prompt is open */
+  watchClipboard: boolean
+  /** WISEflow user id for metadata.created_by in exports (optional) */
+  wiseflowUserId: number | null
+  /** Put the answer key in the item note too (author-only field) */
+  answerKeyInNote: boolean
+}
+
+export const defaultSettings = (): Settings => ({
+  copilotTarget: 'app',
+  copilotCustom: '',
+  maxMessageChars: 12000,
+  maxSourceChars: 60000,
+  perRound: 10,
+  sourcesInReview: true,
+  watchClipboard: true,
+  wiseflowUserId: null,
+  answerKeyInNote: true
+})
+
+/** What each target opens. Opening a URI never needs administrator rights. */
+export const COPILOT_URIS: Record<Exclude<CopilotTarget, 'custom'>, string> = {
+  app: 'ms-copilot:',
+  web: 'https://m365.cloud.microsoft/chat'
+}
+
+export const COPILOT_TARGET_LABELS: Record<CopilotTarget, string> = {
+  app: 'Copilot-appen i Windows',
+  web: 'Microsoft 365 Copilot Chat i nettleseren',
+  custom: 'Egen adresse'
+}
+
+export function copilotUri(s: Settings): string {
+  return s.copilotTarget === 'custom' ? s.copilotCustom.trim() : COPILOT_URIS[s.copilotTarget]
+}
+
+export function normalizeSettings(raw: unknown): Settings {
+  const d = defaultSettings()
+  if (!raw || typeof raw !== 'object') return d
+  const r = raw as Partial<Settings>
+  return {
+    ...d,
+    ...r,
+    maxMessageChars: clampInt(r.maxMessageChars, 2000, 200000, d.maxMessageChars),
+    maxSourceChars: clampInt(r.maxSourceChars, 0, 2000000, d.maxSourceChars),
+    perRound: clampInt(r.perRound, 1, 50, d.perRound)
+  }
+}
+
+function clampInt(v: unknown, min: number, max: number, d: number): number {
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : d
+}

@@ -1,0 +1,170 @@
+import { useState } from 'react'
+import { useApp } from '../state'
+import type { Source, SourceRole } from '@shared/model'
+import { uid } from '@shared/model'
+
+function fileName(p: string): string {
+  return p.split(/[\\/]/).pop() || p
+}
+
+export function SourcesView() {
+  const { project, update } = useApp()
+  return (
+    <div className="page">
+      <h1>Emne og pensum</h1>
+      <p className="lead">
+        Legg inn emnet og pensumet oppgavene skal bygge på. Programmet henter teksten og tar den med i meldingen til Copilot. Store filer kan du i stedet legge ved
+        direkte i Copilot.
+      </p>
+      <div className="card grid3">
+        <label>
+          Emnekode
+          <input value={project.courseCode} placeholder="f.eks. BYG1001" onChange={(e) => update((d) => void (d.courseCode = e.target.value))} />
+        </label>
+        <label>
+          Emnenavn / quiz
+          <input value={project.title} onChange={(e) => update((d) => void (d.title = e.target.value))} />
+        </label>
+        <label>
+          Semester
+          <input value={project.semester} placeholder="f.eks. 2027 vår" onChange={(e) => update((d) => void (d.semester = e.target.value))} />
+        </label>
+      </div>
+      <SourceList role="course" title="Emnebeskrivelse" help="Lenke til emnesiden eller emnebeskrivelsen som PDF. Læringsutbyttet herfra styrer oppgavene." />
+      <SourceList role="syllabus" title="Pensum" help="Lenker og filer (PDF, Word, PowerPoint, tekst): bøker, kapitler, forelesninger, artikler." />
+    </div>
+  )
+}
+
+function SourceList({ role, title, help }: { role: SourceRole; title: string; help: string }) {
+  const { project, update, toast } = useApp()
+  const [url, setUrl] = useState('')
+  const list = project.sources.filter((s) => s.role === role)
+
+  const patch = (id: string, f: (s: Source) => void) =>
+    update((d) => {
+      const s = d.sources.find((x) => x.id === id)
+      if (s) f(s)
+    })
+
+  async function read(src: Source) {
+    patch(src.id, (s) => {
+      s.status = 'reading'
+      s.error = undefined
+    })
+    try {
+      if (src.kind === 'url') {
+        const page = await window.api.fetchUrl(src.location)
+        patch(src.id, (s) => {
+          s.text = page.text
+          s.status = 'ready'
+          if (!s.label || s.label === s.location) s.label = page.title || s.location
+        })
+      } else {
+        const text = await window.api.readSourceFile(src.location)
+        patch(src.id, (s) => {
+          s.text = text
+          s.status = 'ready'
+          if (text.length > 60000 && s.mode === 'text') s.mode = 'attach'
+        })
+        if (text.length > 60000) toast(`«${src.label}» er stor (${text.length.toLocaleString('nb-NO')} tegn). Den er satt til å legges ved i Copilot.`)
+      }
+    } catch (e) {
+      const msg = String((e as Error).message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+      patch(src.id, (s) => {
+        s.status = 'error'
+        s.error = msg
+      })
+    }
+  }
+
+  function addUrl() {
+    const u = url.trim()
+    if (!u) return
+    const location = /^https?:\/\//i.test(u) ? u : `https://${u}`
+    const src: Source = { id: uid(), role, kind: 'url', location, label: location, text: '', status: 'new', include: true, mode: 'text' }
+    update((d) => void d.sources.push(src))
+    setUrl('')
+    void read(src)
+  }
+
+  async function addFiles() {
+    const paths = await window.api.pickSourceFiles()
+    for (const p of paths) {
+      const src: Source = { id: uid(), role, kind: 'file', location: p, label: fileName(p), text: '', status: 'new', include: true, mode: 'text' }
+      update((d) => void d.sources.push(src))
+      void read(src)
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      <p className="muted">{help}</p>
+      <div className="row">
+        <input
+          className="grow"
+          placeholder="Lim inn en lenke (https://…)"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && addUrl()}
+        />
+        <button onClick={addUrl}>Legg til lenke</button>
+        <button onClick={addFiles}>Legg til filer …</button>
+      </div>
+      {list.length === 0 && <p className="empty">Ingen kilder ennå.</p>}
+      <ul className="sources">
+        {list.map((s) => (
+          <SourceRow key={s.id} s={s} onRead={() => read(s)} patch={(f) => patch(s.id, f)} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function SourceRow({ s, onRead, patch }: { s: Source; onRead: () => void; patch: (f: (s: Source) => void) => void }) {
+  const { update } = useApp()
+  const [open, setOpen] = useState(false)
+  return (
+    <li className={`source ${s.status}`}>
+      <div className="row">
+        <input type="checkbox" checked={s.include} title="Ta med i meldingene til Copilot" onChange={(e) => patch((x) => void (x.include = e.target.checked))} />
+        <span className="kind">{s.kind === 'url' ? 'Lenke' : 'Fil'}</span>
+        <input className="grow label-input" value={s.label} onChange={(e) => patch((x) => void (x.label = e.target.value))} />
+        <span className="status">
+          {s.status === 'reading' && 'Leser …'}
+          {s.status === 'ready' && `${s.text.length.toLocaleString('nb-NO')} tegn`}
+          {s.status === 'error' && 'Feil'}
+          {s.status === 'new' && 'Ikke lest'}
+        </span>
+        <select
+          value={s.mode}
+          onChange={(e) => patch((x) => void (x.mode = e.target.value as Source['mode']))}
+          title="Hvordan Copilot får innholdet"
+          disabled={s.kind === 'url' && s.mode === 'text'}
+        >
+          <option value="text">Teksten limes inn</option>
+          {s.kind === 'file' && <option value="attach">Jeg legger ved fila i Copilot</option>}
+        </select>
+        <button onClick={() => setOpen(!open)}>{open ? 'Skjul tekst' : 'Vis tekst'}</button>
+        <button onClick={onRead} disabled={s.status === 'reading'}>
+          Les på nytt
+        </button>
+        {s.kind === 'file' && <button onClick={() => window.api.showInFolder(s.location)}>Vis i mappe</button>}
+        <button className="danger" onClick={() => update((d) => void (d.sources = d.sources.filter((x) => x.id !== s.id)))}>
+          Fjern
+        </button>
+      </div>
+      <div className="muted small path">{s.location}</div>
+      {s.error && <div className="error">{s.error}</div>}
+      {open && (
+        <textarea
+          className="source-text"
+          value={s.text}
+          onChange={(e) => patch((x) => void (x.text = e.target.value))}
+          placeholder="Teksten som tas med. Du kan rette eller korte den ned her."
+        />
+      )}
+    </li>
+  )
+}

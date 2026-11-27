@@ -1,0 +1,110 @@
+// Finding and repairing the JSON in a reply copied from Copilot.
+// Copilot's copy button gives Markdown: prose, then ```json ... ```.
+// Sometimes the fence is missing, quotes are typographic, or there are
+// trailing commas. We try the cleanest candidate first and repair stepwise.
+
+export type ReplyKind = 'oppgaver' | 'kontroll'
+
+export interface ParsedReply {
+  kind: ReplyKind | null
+  json: unknown
+}
+
+/** The marker every reply must carry, so the clipboard watcher knows it is ours */
+export const MARKER_KEY = 'oppgaveverksted'
+
+function candidates(text: string): string[] {
+  const out: string[] = []
+  const fence = /```(?:json|JSON)?\s*\n?([\s\S]*?)```/g
+  for (const m of text.matchAll(fence)) out.push(m[1])
+  const first = text.indexOf('{')
+  const last = text.lastIndexOf('}')
+  if (first >= 0 && last > first) out.push(text.slice(first, last + 1))
+  // Sort: candidates that contain the marker first, then longest
+  return [...new Set(out)].sort((a, b) => {
+    const ma = a.includes(MARKER_KEY) ? 1 : 0
+    const mb = b.includes(MARKER_KEY) ? 1 : 0
+    return mb - ma || b.length - a.length
+  })
+}
+
+function repairs(src: string): string[] {
+  const steps: string[] = [src]
+  let s = src.replace(/^﻿/, '')
+  // Typographic double quotes used as JSON quotes (outside of words)
+  s = s.replace(/[“”„‟]/g, '"')
+  steps.push(s)
+  // Trailing commas
+  s = s.replace(/,(\s*[}\]])/g, '$1')
+  steps.push(s)
+  // Line comments outside strings (rough)
+  s = s.replace(/^\s*\/\/.*$/gm, '')
+  steps.push(s)
+  // Raw newlines inside strings → \n
+  s = escapeNewlinesInStrings(s)
+  steps.push(s)
+  return steps
+}
+
+function escapeNewlinesInStrings(s: string): string {
+  let out = ''
+  let inStr = false
+  let esc = false
+  for (const ch of s) {
+    if (inStr) {
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === '"') inStr = false
+      else if (ch === '\n') {
+        out += '\\n'
+        continue
+      } else if (ch === '\r') continue
+      else if (ch === '\t') {
+        out += '\\t'
+        continue
+      }
+    } else if (ch === '"') inStr = true
+    out += ch
+  }
+  return out
+}
+
+export function extractJson(text: string): unknown {
+  let lastErr: unknown = null
+  for (const c of candidates(text)) {
+    for (const r of repairs(c)) {
+      try {
+        return JSON.parse(r)
+      } catch (e) {
+        lastErr = e
+      }
+    }
+  }
+  throw new Error(
+    lastErr
+      ? `Fant ikke gyldig JSON i svaret (${(lastErr as Error).message}). Be Copilot om å svare med én JSON-kodeblokk.`
+      : 'Fant ingen JSON i teksten. Kopier hele svaret fra Copilot med kopier-knappen under svaret.'
+  )
+}
+
+export function replyKind(json: unknown): ReplyKind | null {
+  if (!json || typeof json !== 'object') return null
+  const o = json as Record<string, unknown>
+  const m = String(o[MARKER_KEY] ?? '').toLowerCase()
+  if (m.startsWith('oppgave')) return 'oppgaver'
+  if (m.startsWith('kontroll')) return 'kontroll'
+  if (Array.isArray(o.oppgaver) && o.oppgaver.some((t) => t && typeof t === 'object' && ('deler' in t || 'type' in t)))
+    return 'oppgaver'
+  if ('helhetsvurdering' in o) return 'kontroll'
+  return null
+}
+
+export function parseReply(text: string): ParsedReply {
+  const json = extractJson(text)
+  return { kind: replyKind(json), json }
+}
+
+/** Cheap check for the clipboard watcher: does this text look like one of our replies? */
+export function looksLikeReply(text: string): boolean {
+  return text.length > 20 && text.includes(MARKER_KEY) && text.includes('{')
+}

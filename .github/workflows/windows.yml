@@ -1,0 +1,29 @@
+name: Windows-bygg
+
+# Builds the Windows installer (per-user, no administrator rights) and the
+# portable zip. Run it from the Actions tab, or push a tag such as v0.1.0.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist:win -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oppgaveverksted-windows
+          path: |
+            release/*.exe
+            release/*.zip
+          retention-days: 30

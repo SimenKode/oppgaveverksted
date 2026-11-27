@@ -1,0 +1,90 @@
+// Reading a web page for source material. Pages such as study plans are
+// often built by JavaScript, so the page is loaded in a hidden, sandboxed
+// window and its visible text is read once it stops changing.
+import { BrowserWindow, net, session } from 'electron'
+import { extractDocx, extractPdf, extractPptx } from './extract'
+import type { FetchedPage } from '../shared/api'
+
+const PARTITION = 'sources'
+
+function hardenSession(): void {
+  const ses = session.fromPartition(PARTITION)
+  ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+  ses.on('will-download', (e) => e.preventDefault())
+}
+
+let hardened = false
+
+export async function fetchUrl(raw: string): Promise<FetchedPage> {
+  const url = new URL(raw.trim())
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Bare nettadresser som begynner med https:// kan leses.')
+  if (!hardened) {
+    hardenSession()
+    hardened = true
+  }
+
+  // Documents linked directly (PDF, Word, PowerPoint) are downloaded and read.
+  const lower = url.pathname.toLowerCase()
+  const head = await net.fetch(url.toString(), { method: 'GET', redirect: 'follow' }).catch((e: Error) => {
+    throw new Error(`Fikk ikke kontakt med siden: ${e.message}`)
+  })
+  const type = head.headers.get('content-type') ?? ''
+  if (type.includes('application/pdf') || lower.endsWith('.pdf')) {
+    return { title: decodeURIComponent(lower.split('/').pop() || 'PDF'), text: await extractPdf(new Uint8Array(await head.arrayBuffer())), url: url.toString() }
+  }
+  if (type.includes('wordprocessingml') || lower.endsWith('.docx')) {
+    return { title: decodeURIComponent(lower.split('/').pop() || 'Word'), text: await extractDocx(new Uint8Array(await head.arrayBuffer())), url: url.toString() }
+  }
+  if (type.includes('presentationml') || lower.endsWith('.pptx')) {
+    return { title: decodeURIComponent(lower.split('/').pop() || 'PowerPoint'), text: extractPptx(new Uint8Array(await head.arrayBuffer())), url: url.toString() }
+  }
+  if (!head.ok) throw new Error(`Siden svarte med feilkode ${head.status}.`)
+  await head.body?.cancel().catch(() => undefined)
+  return renderPage(url.toString())
+}
+
+async function renderPage(url: string): Promise<FetchedPage> {
+  const win = new BrowserWindow({
+    show: false,
+    width: 1280,
+    height: 900,
+    webPreferences: {
+      partition: PARTITION,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      javascript: true,
+      images: false,
+      webgl: false
+    }
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.setAudioMuted(true)
+  try {
+    await Promise.race([
+      win.loadURL(url),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('Siden brukte for lang tid på å laste.')), 30000))
+    ])
+    // Wait until the text stops growing (single-page apps fill in later)
+    let last = -1
+    let stable = 0
+    let text = ''
+    for (let i = 0; i < 40 && stable < 3; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      text = String(await win.webContents.executeJavaScript('document.body ? document.body.innerText : ""', true))
+      if (text.length === last && text.length > 0) stable++
+      else stable = 0
+      last = text.length
+    }
+    const title = String(await win.webContents.executeJavaScript('document.title', true))
+    const clean = text
+      .replace(/\r/g, '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+    if (!clean) throw new Error('Fant ingen tekst på siden. Krever den innlogging? Lagre den som PDF og legg til fila i stedet.')
+    return { title: title || url, text: clean, url: win.webContents.getURL() }
+  } finally {
+    win.destroy()
+  }
+}
