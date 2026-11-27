@@ -20,10 +20,18 @@ export interface PickedImage {
   name: string
 }
 
-export interface CopilotJob {
-  messages: string[]
-  /** Absolute paths of files to attach in Copilot */
+export interface CopilotMessage {
+  text: string
+  /** Absolute paths of files to attach right before this message */
   attachments: string[]
+}
+
+export interface CopilotJob {
+  messages: CopilotMessage[]
+  /** Most files Copilot takes in one message; the rest go in short messages before */
+  filesPerMessage: number
+  /** Text of those short messages that only carry files */
+  filesOnlyText: string
   newChat: boolean
   thinkDeeper: boolean
   timeoutSec?: number
@@ -33,6 +41,8 @@ export type CopilotEvent =
   | { event: 'step'; id: 'start' | 'newchat' | 'model' | 'attach' | 'send' | 'wait' | 'read'; text: string }
   | { event: 'warning'; text: string }
   | { event: 'tick'; seconds: number }
+  /** Copilot refused files; this is the most it takes per message */
+  | { event: 'filelimit'; value: number }
 
 export type CopilotRunResult = { ok: true; text: string } | { ok: false; code: string; error: string }
 

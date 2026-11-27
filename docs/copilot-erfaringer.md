@@ -56,3 +56,54 @@ Det man må vite:
   og knappene under svaret kommer ikke. Programmet kommer tilbake selv når svaret er
   hentet.
 - Navnene på knappene er på engelsk i appen; skriptet kjenner også de norske.
+
+## Sending, vedlegg og norsk Copilot (27.11.2026)
+
+### Meldingen ble ikke sendt
+
+Innlimingen tar tid. Målt i VM-en tok det 740–890 ms før teksten sto i skrivefeltet
+(8 000, 20 000 og 40 000 tegn), og flere sekunder når Copilot var opptatt, for eksempel
+rett etter at vedlegg var lastet opp. Programmet trykket Enter etter 700 ms og traff
+ofte et tomt felt. Copilot gjør ikke lange innlimte tekster om til vedlegg.
+
+Nå venter programmet til hele teksten står i feltet og har sluttet å endre seg. Deretter
+trykker det **Send**-knappen gjennom UI Automation og sjekker at feltet tømmes. Om det
+ikke skjer, prøver programmet igjen opptil tre ganger. Til slutt ber det deg trykke Send
+selv, og fortsetter når meldingen er sendt.
+
+Programmet skriver aldri med tastaturet når et annet vindu enn Copilot ligger foran. Et
+rødt varsel øverst på skjermen («Ikke bruk mus og tastatur nå») vises mens Copilot styres.
+Varselet tar ikke fokus og har en Avbryt-knapp.
+
+### Vedlegg: høyst 5 filer per melding
+
+- Copilot (personlig konto) sier: «Copilot currently supports adding up to 5 files at a
+  time». Grensen gjelder hvor mange filer som står i meldingsboksen samtidig, ikke hver
+  opplasting. Flere opplastinger før én melding hjelper ikke. Noen kontoer tar bare 3.
+- Den mest effektive løsningen var å fylle hver melding opp til grensen og sende resten
+  i korte meldinger før oppdraget («Her er flere vedlegg … Svar bare: Mottatt»). Åtte
+  PDF-er ble sendt i én slik mellomrunde pluss oppdraget, og Copilot leste alle åtte
+  (38 sekunder med «Think deeper», 36 uten).
+- Sier Copilot nei, leser programmet grensen fra Copilots melding og bruker den fra da
+  av. Den huskes i Innstillinger («Filer per melding i Copilot»).
+- Fildialogen fylles med vindusmeldinger, ikke tastetrykk. Filene kopieres først til én
+  midlertidig mappe, fordi dialogen bare tar flere filer fra samme mappe.
+- Fildialogen er et undervindu av Copilot-vinduet. Utforsker har skjulte vinduer med
+  samme klassenavn («Microsoft Windows»), så programmet leter bare i Copilot-vinduet.
+- Varselet «Uploading from device will send a copy to OneDrive» står fast i boksen og
+  betyr ikke at noe lastes opp.
+
+### Norsk Copilot
+
+Copilot-appen har ikke eget språkvalg. Den følger visningsspråket i Windows. For å
+prøve den norske utgaven uten norsk språkpakke kan appen startes med `--lang=nb`:
+
+```
+"C:\Program Files (x86)\Microsoft\Copilot\Application\copilotapp.exe" --lang=nb
+```
+
+Da er det meste på norsk: «Ny chat», «Send melding til Copilot», «Legg til og behandle
+kilder», «Last opp filer», «Kopier svar», «Think deeper, modellvelger». Send-knappen
+heter «Send» på begge språk. Navnene på modellene («Auto», «Think deeper») er på engelsk
+også i den norske utgaven. Begge språk er prøvd med åtte vedlegg og avslag på for mange
+filer.

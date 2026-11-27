@@ -8,6 +8,7 @@ import { unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CopilotEvent, CopilotJob, CopilotRunResult } from '../shared/api'
+import { closeBanner, setBannerStep, showBanner } from './copilotBanner'
 
 let current: ChildProcess | null = null
 
@@ -24,6 +25,7 @@ function hwndOf(win: BrowserWindow | null): number {
 export function cancelCopilot(): void {
   if (current && !current.killed) current.kill()
   current = null
+  closeBanner()
 }
 
 export async function runCopilot(job: CopilotJob, win: BrowserWindow | null, onEvent: (e: CopilotEvent) => void): Promise<CopilotRunResult> {
@@ -39,6 +41,8 @@ export async function runCopilot(job: CopilotJob, win: BrowserWindow | null, onE
       windowsHide: true
     })
     current = p
+    let stepText = ''
+    showBanner(() => cancelCopilot())
     p.stdout.setEncoding('utf8')
     p.stdout.on('data', (chunk: string) => {
       buf += chunk
@@ -51,7 +55,12 @@ export async function runCopilot(job: CopilotJob, win: BrowserWindow | null, onE
           const ev = JSON.parse(line) as { event: string; text?: string; code?: string }
           if (ev.event === 'result') result = { ok: true, text: Buffer.from(ev.text ?? '', 'base64').toString('utf8') }
           else if (ev.event === 'error') result = { ok: false, code: ev.code ?? 'error', error: ev.text ?? 'Ukjent feil' }
-          else onEvent(ev as CopilotEvent)
+          else {
+            const e = ev as CopilotEvent
+            if (e.event === 'step') setBannerStep((stepText = e.text))
+            if (e.event === 'tick') setBannerStep(`${stepText} (${Math.floor(e.seconds / 60)}:${String(e.seconds % 60).padStart(2, '0')})`)
+            onEvent(e)
+          }
         } catch {
           /* not one of our lines */
         }
@@ -63,7 +72,10 @@ export async function runCopilot(job: CopilotJob, win: BrowserWindow | null, onE
       result = { ok: false, code: 'spawn', error: `Fikk ikke startet PowerShell: ${err.message}` }
     })
     p.on('close', () => {
-      if (current === p) current = null
+      if (current === p) {
+        current = null
+        closeBanner()
+      }
       void unlink(file).catch(() => undefined)
       if (result) resolve(result)
       else if (p.killed) resolve({ ok: false, code: 'cancelled', error: 'Avbrutt.' })

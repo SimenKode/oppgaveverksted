@@ -75,6 +75,14 @@ export function SettingsView() {
           <NumberInput value={settings.reviewBatch} min={1} max={50} step={1} onChange={(v) => set({ reviewBatch: v })} />
           <span className="muted small">Copilot kan feile når svaret blir svært langt. Kontrollen deles i grupper av denne størrelsen.</span>
         </label>
+        <label>
+          Filer per melding i Copilot
+          <NumberInput value={settings.filesPerMessage} min={1} max={20} step={1} onChange={(v) => set({ filesPerMessage: v })} />
+          <span className="muted small">
+            Copilot tar bare noen få vedlegg i hver melding (5 eller 3, avhengig av kontoen). Flere filer sendes i korte meldinger før selve oppdraget.
+            Programmet setter tallet ned selv hvis Copilot sier nei.
+          </span>
+        </label>
         <label className="inline">
           <input type="checkbox" checked={settings.sourcesInReview} onChange={(e) => set({ sourcesInReview: e.target.checked })} />
           Ta med emne og pensum i kvalitetskontrollen

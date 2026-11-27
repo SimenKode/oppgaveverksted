@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { PromptPlan } from '@shared/ai/prompts'
+import { FILES_ONLY_TEXT, fileGroups, type PromptPlan } from '@shared/ai/prompts'
 import { isOwnPrompt, looksLikeReply, parseReply, type ReplyKind } from '@shared/ai/parse'
 import type { CopilotEvent } from '@shared/api'
 import { copilotUri } from '@shared/settings'
@@ -53,7 +53,7 @@ function clock(sec: number): string {
  * copying the message and the reply.
  */
 export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: Props) {
-  const { settings } = useApp()
+  const { settings, setSettings } = useApp()
   const [autoAvailable, setAutoAvailable] = useState(false)
   const [mode, setMode] = useState<'auto' | 'manual'>('auto')
   const [runState, setRunState] = useState<'idle' | 'running' | 'error'>('idle')
@@ -149,20 +149,29 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
     setRunState('running')
     const off = window.api.onCopilotEvent((ev: CopilotEvent) => {
       if (ev.event === 'warning') setRunWarnings((w) => [...w, ev.text])
+      // Remember what Copilot takes, so the next run splits the files right away
+      if (ev.event === 'filelimit' && ev.value < settings.filesPerMessage) setSettings({ ...settings, filesPerMessage: ev.value })
       if (ev.event !== 'step') return
       if (ev.id === 'wait') waitStart.current = Date.now()
       setSteps((cur) => {
         const idx = cur.findIndex((s) => s.id === ev.id)
         if (idx < 0) return cur
+        // Steps can come again (files sent over several messages): later ones go back to waiting
         return cur.map((s, i) =>
-          i < idx ? { ...s, status: 'done' } : i === idx ? { ...s, status: 'active', text: ev.id === 'send' || ev.id === 'wait' ? ev.text : s.text } : s
+          i < idx
+            ? { ...s, status: 'done' }
+            : i === idx
+              ? { ...s, status: 'active', text: ev.id === 'send' || ev.id === 'wait' || ev.id === 'attach' ? ev.text : s.text }
+              : { ...s, status: 'todo' }
         )
       })
     })
     try {
       const res = await window.api.runCopilot({
-        messages: p.messages.map((m) => m.text),
-        attachments: files,
+        // The script spreads the files over as many messages as Copilot needs
+        messages: p.messages.map((m, i) => ({ text: m.text, attachments: i === 0 ? files : [] })),
+        filesPerMessage: settings.filesPerMessage,
+        filesOnlyText: FILES_ONLY_TEXT,
         newChat,
         thinkDeeper: settings.thinkDeeper,
         timeoutSec: 1200
@@ -251,6 +260,7 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
 
   const multi = plan.messages.length > 1
   const files = plan.attachments
+  const groups = fileGroups(files, settings.filesPerMessage)
 
   const manual = (
     <>
@@ -263,19 +273,31 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
             </span>
           </div>
         </li>
-        {files.length > 0 && (
+        {files.length > 0 && groups.length === 1 && (
           <li>
             <strong>Legg ved disse filene i Copilot</strong> (plusstegnet, så «Upload files»):
-            <ul className="attach">
-              {files.map((a) => (
-                <li key={a.id}>
-                  {a.label}{' '}
-                  <button className="link" onClick={() => window.api.showInFolder(a.file ?? a.location)}>
-                    Vis i mappe
-                  </button>
+            <AttachList files={files} />
+          </li>
+        )}
+        {groups.length > 1 && (
+          <li>
+            <strong>Legg ved filene i Copilot</strong> (plusstegnet, så «Upload files»). Copilot tar bare {settings.filesPerMessage} filer per melding, så de
+            går i {groups.length} omganger:
+            <ol className="file-groups">
+              {groups.map((g, gi) => (
+                <li key={gi}>
+                  <AttachList files={g} />
+                  {gi < groups.length - 1 ? (
+                    <div className="row">
+                      <span>Send dem med denne teksten, og vent på «Mottatt»:</span>
+                      <button onClick={() => void window.api.writeClipboard(FILES_ONLY_TEXT)}>Kopier teksten</button>
+                    </div>
+                  ) : (
+                    <span className="muted">Disse sender du sammen med meldingen under.</span>
+                  )}
                 </li>
               ))}
-            </ul>
+            </ol>
           </li>
         )}
         <li>
@@ -406,7 +428,10 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
                       </label>
                     )}
                   </div>
-                  <p className="muted small">Copilot legges foran mens den jobber. Oppgaveverksted kommer tilbake når svaret er hentet.</p>
+                  <p className="hands-off">
+                    <strong>Ikke bruk mus og tastatur mens programmet styrer Copilot.</strong> Programmet skriver i Copilot-vinduet, og det
+                    du gjør samtidig, kan havne på feil sted. Et rødt varsel øverst på skjermen viser når det pågår, og har en Avbryt-knapp.
+                  </p>
                 </>
               )}
               {steps.length > 0 && (
@@ -422,7 +447,12 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
                   ))}
                 </ol>
               )}
-              {runState === 'running' && <p className="muted small">Copilot ligger foran mens den jobber. La den ligge der; Oppgaveverksted kommer tilbake når svaret er hentet.</p>}
+              {runState === 'running' && (
+                <p className="hands-off">
+                  <strong>Ikke bruk mus og tastatur nå.</strong> Copilot må ligge foran til svaret er hentet. Oppgaveverksted kommer tilbake av
+                  seg selv.
+                </p>
+              )}
               {runState === 'running' && next && (
                 <label className="inline small">
                   <input type="checkbox" checked={runAll} onChange={(e) => setRunAll(e.target.checked)} /> Fortsett med neste runde når denne er ferdig
@@ -484,5 +514,20 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
         </div>
       </div>
     </div>
+  )
+}
+
+function AttachList({ files }: { files: PromptPlan['attachments'] }) {
+  return (
+    <ul className="attach">
+      {files.map((a) => (
+        <li key={a.id}>
+          {a.label}{' '}
+          <button className="link" onClick={() => window.api.showInFolder(a.file ?? a.location)}>
+            Vis i mappe
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }

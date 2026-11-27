@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { extractJson, parseReply, looksLikeReply } from '../src/shared/ai/parse'
 import { aiTasksToTasks, taskToAi } from '../src/shared/ai/schema'
-import { buildGenerationPlan, buildReviewPlan, expandOrder } from '../src/shared/ai/prompts'
+import { buildGenerationPlan, buildReviewPlan, expandOrder, fileGroups } from '../src/shared/ai/prompts'
 import { reviewFromJson } from '../src/shared/ai/review'
 import { defaultSettings } from '../src/shared/settings'
 import { emptyProject, type ClassificationPart, type ClozePart, type McqPart } from '../src/shared/model'
@@ -169,4 +169,13 @@ test('review groups use the quiz numbering both ways', () => {
   expect(msg).toContain('Du kontrollerer 2 av prøvens 8 oppgaver')
   const { review } = reviewFromJson({ oppgaver: [{ nr: 7, alvorlighet: 'mindre', problemer: ['x'] }] }, group, p.tasks)
   expect(review.items[0].taskId).toBe(p.tasks[6].id)
+})
+
+describe('fileGroups', () => {
+  test('splits files into groups Copilot accepts', () => {
+    expect(fileGroups([1, 2, 3, 4, 5, 6, 7, 8], 5)).toEqual([[1, 2, 3, 4, 5], [6, 7, 8]])
+    expect(fileGroups([1, 2, 3], 3)).toEqual([[1, 2, 3]])
+    expect(fileGroups([1, 2], 0)).toEqual([[1], [2]])
+    expect(fileGroups([], 3)).toEqual([])
+  })
 })

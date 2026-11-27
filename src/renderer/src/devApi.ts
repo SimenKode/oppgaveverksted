@@ -8,17 +8,18 @@ const listeners = new Set<(e: CopilotEvent) => void>()
 const api: Api = {
   copilotAutoAvailable: async () => true,
   runCopilot: async (job) => {
+    const fileCount = job.messages.reduce((n, m) => n + m.attachments.length, 0)
     const steps: [string, string][] = [
       ['start', 'Finner Copilot'],
       ['newchat', 'Starter en ny samtale'],
       ['model', 'Velger Think deeper'],
-      ['attach', `Legger ved ${job.attachments.length} filer`],
+      ['attach', `Legger ved ${fileCount} filer`],
       ['send', 'Sender meldingen'],
       ['wait', 'Copilot tenker og skriver'],
       ['read', 'Henter svaret']
     ]
     for (const [id, text] of steps) {
-      if ((id === 'newchat' && !job.newChat) || (id === 'attach' && !job.attachments.length)) continue
+      if ((id === 'newchat' && !job.newChat) || (id === 'attach' && !fileCount)) continue
       listeners.forEach((l) => l({ event: 'step', id: id as never, text }))
       await new Promise((r) => setTimeout(r, id === 'wait' ? 2500 : 500))
     }

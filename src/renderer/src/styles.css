@@ -1024,3 +1024,10 @@ select {
 .topic-field textarea.topic {
   flex: 1;
 }
+.hands-off {
+  background: #fdecea;
+  border: 2px solid var(--bad);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 10px 0;
+}

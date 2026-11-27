@@ -114,6 +114,21 @@ function packMessages(head: string, blocks: Block[], task: string, settings: Set
   return msgs
 }
 
+/**
+ * Copilot takes only a few files per message. Files beyond that go in short
+ * messages with this text before the real one.
+ */
+export const FILES_ONLY_TEXT =
+  'Her er flere vedlegg til oppdraget som kommer. Les dem, men ikke gjør noe med dem ennå. Svar bare: «Mottatt».'
+
+/** Files split into groups of at most perMessage (the last group goes with the real message) */
+export function fileGroups<T>(files: T[], perMessage: number): T[][] {
+  const n = Math.max(1, Math.floor(perMessage))
+  const out: T[][] = []
+  for (let i = 0; i < files.length; i += n) out.push(files.slice(i, i + n))
+  return out
+}
+
 // ------------------------------------------------------------ generation
 
 /** Expand the order into one slot per task, in order */

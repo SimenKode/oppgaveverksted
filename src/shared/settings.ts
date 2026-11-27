@@ -19,6 +19,12 @@ export interface Settings {
   sourcesInReview: boolean
   /** Let the program drive the Copilot app itself (Windows) */
   autoCopilot: boolean
+  /**
+   * Most files Copilot takes in one message. Copilot said "up to 5 files at a
+   * time" for a personal account (27.11.2026); some accounts take 3. The
+   * program lowers this by itself when Copilot refuses files.
+   */
+  filesPerMessage: number
   /** Choose Think deeper in Copilot before sending */
   thinkDeeper: boolean
   /** Watch the clipboard for Copilot's reply while a prompt is open */
@@ -39,6 +45,7 @@ export const defaultSettings = (): Settings => ({
   reviewBatch: 5,
   sourcesInReview: true,
   autoCopilot: true,
+  filesPerMessage: 5,
   thinkDeeper: true,
   watchClipboard: true,
   wiseflowUserId: null,
@@ -71,7 +78,8 @@ export function normalizeSettings(raw: unknown): Settings {
     maxMessageChars: clampInt(r.maxMessageChars, 2000, 200000, d.maxMessageChars),
     maxSourceChars: clampInt(r.maxSourceChars, 0, 2000000, d.maxSourceChars),
     perRound: clampInt(r.perRound, 1, 50, d.perRound),
-    reviewBatch: clampInt(r.reviewBatch, 1, 50, d.reviewBatch)
+    reviewBatch: clampInt(r.reviewBatch, 1, 50, d.reviewBatch),
+    filesPerMessage: clampInt(r.filesPerMessage, 1, 20, d.filesPerMessage)
   }
 }
 
