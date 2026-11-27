@@ -172,24 +172,6 @@ export function TasksView() {
           </span>
         </div>
 
-        {chosen.length > 0 && (
-          <div className="selection">
-            <div className="selection-head">
-              <strong>
-                {chosen.length} valgt · {fmt(chosenPoints)} poeng
-              </strong>
-              <button className="link" onClick={() => setChecked(new Set())}>
-                Fjern valget
-              </button>
-            </div>
-            <button className="primary" onClick={() => startApproval(chosen)}>
-              Faglig godkjenning i Copilot
-            </button>
-            <button onClick={() => setAsk({ kind: 'revise', ids: chosen.map((t) => t.id) })}>Revider med Copilot</button>
-            <button onClick={() => setAsk({ kind: 'retype', ids: chosen.map((t) => t.id) })}>Lag på nytt som en annen type</button>
-          </div>
-        )}
-
         <AddMenu label="Ny oppgave" onPick={add} />
         {project.tasks.length === 0 && (
           <div className="empty">
@@ -236,6 +218,25 @@ export function TasksView() {
             )
           })}
         </ol>
+        {/* Fixed at the bottom of the list, so checking a task never moves the list */}
+        {chosen.length > 0 && (
+          <div className="selection">
+            <div className="selection-head">
+              <strong>
+                {chosen.length} valgt · {fmt(chosenPoints)} poeng
+              </strong>
+              <button className="link" onClick={() => setChecked(new Set())}>
+                Fjern valget
+              </button>
+            </div>
+            <button className="primary" onClick={() => startApproval(chosen)}>
+              Faglig godkjenning i Copilot
+            </button>
+            <button onClick={() => setAsk({ kind: 'revise', ids: chosen.map((t) => t.id) })}>Revider med Copilot</button>
+            <button onClick={() => setAsk({ kind: 'retype', ids: chosen.map((t) => t.id) })}>Lag på nytt som en annen type</button>
+          </div>
+        )}
+
       </aside>
       <section className="task-editor">
         {task ? (

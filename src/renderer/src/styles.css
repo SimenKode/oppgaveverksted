@@ -1180,6 +1180,10 @@ select {
   align-items: center;
 }
 .selection {
+  position: sticky;
+  bottom: -10px;
+  margin: auto -4px -10px;
+  box-shadow: 0 -4px 12px rgba(20, 20, 40, 0.12);
   border: 1px solid #c9bdf0;
   background: #f6f3fd;
   border-radius: var(--radius);

@@ -27,7 +27,16 @@ Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
 - [ ] Klikk Kopier under svaret: programmet henter oppgavene automatisk.
 - [ ] Kvalitetskontroll: tilbakemeldingen vises per oppgave, og «Bruk Copilots
       versjon» virker.
-- [ ] «Forbedre med Copilot» på én oppgave.
+- [x] Lange meldinger (opptil 40 000 tegn) sendes av seg selv (27.11.2026, engelsk og norsk Copilot).
+- [x] Åtte vedlegg: sendes over to meldinger, Copilot leser alle (engelsk og norsk Copilot).
+- [x] Faglig godkjenning, «Revider med Copilot» og «Lag på nytt som en annen type» på valgte oppgaver
+      (engelsk og norsk Copilot).
+- [ ] Copilot med jobbkonto (Microsoft 365 Copilot Chat): samme knappenavn og samme grense på filer?
+
+## USN-oppsett
+
+- [x] Emnesøk med ekte data fra USN: PB1030 høst 2026 funnet, emneplanen lest (27.11.2026).
+- [ ] Et emne med versjon 2 (for eksempel SEMP6301 høst 2026).
 
 ## Eksport
 
