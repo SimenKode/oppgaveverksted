@@ -1521,3 +1521,152 @@ button.icon {
   justify-content: center;
   padding: 4px 6px;
 }
+
+/* USN setup: colours from USN's public visual profile, free fonts instead of
+   the licensed ones. Large areas use the light shades, the strong purple
+   marks actions. */
+.theme-usn {
+  --bg: #fff5ee;
+  --panel: #ffffff;
+  --line: #e2dcef;
+  --text: #2b2b33;
+  --muted: #5e5873;
+  --accent: #7800f0;
+  --accent-soft: #efe8fe;
+  --usn-indigo: #2f0b63;
+  --usn-lilla-lys: #cdb9fc;
+  --usn-beige: #ffd9b1;
+  font-family: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+.theme-usn h1,
+.theme-usn h2,
+.theme-usn .brand,
+.theme-usn .preview-head h2,
+.theme-usn .task-title {
+  font-family: 'Fraunces Variable', Georgia, serif;
+  font-weight: 450;
+  color: var(--usn-indigo);
+  font-variation-settings: 'SOFT' 100, 'WONK' 0;
+}
+.theme-usn h1 {
+  font-size: 26px;
+}
+.theme-usn .topbar {
+  background: var(--usn-indigo);
+  border-bottom: 0;
+}
+.theme-usn .topbar .brand {
+  color: #fff;
+}
+.theme-usn .topbar .project-title {
+  color: #fff;
+  background: transparent;
+}
+.theme-usn .topbar .project-title:hover {
+  border-color: var(--usn-lilla-lys);
+}
+.theme-usn .topbar button:not(.project-title) {
+  background: #fff;
+}
+.theme-usn button.primary,
+.theme-usn .segmented button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.theme-usn button.primary:hover:not(:disabled) {
+  background: var(--usn-indigo);
+  border-color: var(--usn-indigo);
+}
+.theme-usn .rt-area:focus,
+.theme-usn input:focus,
+.theme-usn select:focus,
+.theme-usn textarea:focus {
+  outline-color: var(--usn-lilla-lys);
+  border-color: var(--accent);
+}
+.theme-usn .task-list,
+.theme-usn .sidenav {
+  background: #fffaf6;
+}
+.theme-usn .task-list li.active {
+  background: var(--accent-soft);
+  border-color: var(--usn-lilla-lys);
+}
+.theme-usn .points-badge {
+  background: var(--accent-soft);
+  color: var(--usn-indigo);
+}
+.theme-usn .card,
+.theme-usn .candidate {
+  border-color: var(--line);
+}
+
+/* USN course picker */
+.usn-picker {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.usn-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.usn-picker-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.usn-picker-row label.grow {
+  flex: 1;
+  min-width: 220px;
+}
+.usn-picker-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.usn-picker input.short {
+  width: 60px;
+}
+.usn-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow: auto;
+}
+.usn-hits li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.usn-url {
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+}
+.usn-manual summary {
+  cursor: pointer;
+}

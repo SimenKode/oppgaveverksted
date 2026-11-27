@@ -8,9 +8,15 @@ Skrivebordsprogram for Windows 11 som hjelper faglærere å lage oppgaver og qui
   variert prøve, også sammensatte oppgaver med deloppgaver), eller nøyaktig antall per
   type. Velg nivå, antall gale alternativer og hvor gode de skal være.
 - Programmet lager meldingen du limer inn i Copilot, og henter oppgavene fra svaret.
-- Rediger alle oppgavene i programmet.
+- Les oppgavene slik kandidaten ser dem, med fasit og poeng i et eget felt, og rediger dem
+  i redigeringsmodus. Tekstfeltene har det samme som WISEflow: lister, tabeller, bilder,
+  lenker, formler (LaTeX) og spesialtegn.
 - **Kontroller kvaliteten**: Copilot leser gjennom settet som en kritisk fagfelle og
-  foreslår forbedringer, oppgave for oppgave.
+  foreslår forbedringer, oppgave for oppgave. Faglige merknader (innhold, korrekthet,
+  fasit) og oppgavestrukturelle merknader (type, gale alternativer, formulering, poeng,
+  oppsett i WISEflow) vises hver for seg.
+- **Velg oppgaver** i lista og be Copilot om **faglig godkjenning** (én og én oppgave i en
+  egen samtale), **revidere** dem eller **lage dem på nytt som en annen oppgavetype**.
 - Eksporter til WISEflow (JSON), Canvas (QTI-pakke) og Word (med eller uten fasit, for
   ekstern kontroll).
 
@@ -27,6 +33,10 @@ oppgaver med Copilot**:
 3. Når Copilot er ferdig, henter programmet svaret og kommer tilbake med resultatet.
    Flere runder (og kvalitetskontroll i grupper) går etter hverandre i samme samtale.
 
+**Ikke bruk mus og tastatur mens programmet styrer Copilot.** Et rødt varsel øverst på
+skjermen viser når det pågår, og har en Avbryt-knapp. Copilot tar bare noen få vedlegg per
+melding (5 med personlig konto); flere filer sendes i korte meldinger før selve oppdraget.
+
 Du ser alt som skjer i Copilot, og kan avbryte når som helst. Programmet styrer appen
 gjennom Windows' egen tilgjengelighetsfunksjon (UI Automation), den samme som
 skjermlesere bruker. Det trenger ingen administratorrettigheter og ingen tilgang utover
@@ -36,7 +46,22 @@ Vil du heller gjøre det selv, velg **Gjør det selv i Copilot i stedet**: da ko
 meldingen inn i Copilot og svaret tilbake, og programmet henter svaret fra
 utklippstavlen.
 
-Det eneste programmet henter fra nettet, er sidene du selv legger til som kilder.
+Det eneste programmet henter fra nettet, er sidene du selv legger til som kilder, og
+emnelisten fra USN når du bruker emnesøket i USN-oppsettet.
+
+## USN-oppsett
+
+Slå på **USN-oppsett** under Innstillinger. Da får programmet farger og skrift i tråd med
+USNs visuelle profil (med frie skrifter i stedet for USNs lisensierte), og «Emne og
+pensum» får et emnesøk: skriv emnekode eller navn, velg år og semester, og programmet
+finner emneplanen og bygger lenken, for eksempel
+`https://www.usn.no/studier/studie-og-emneplaner/#/emne/PB1030_1_2026_HØST`.
+
+- `PB1030` er emnekoden, `1` er emneplanens versjon i Felles studentsystem (FS), og
+  `2026_HØST` er når undervisningen starter (`HØST` eller `VÅR`). Versjonen er nesten alltid
+  1; noen emner som er endret mye, har 2.
+- Søket bruker de samme åpne dataene som USNs egne emneplansider (alle fakulteter for valgt
+  semester). Emneplanen leses også derfra, så teksten blir ren og kommer raskt.
 
 ## Installere på Windows
 

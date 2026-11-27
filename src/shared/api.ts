@@ -1,5 +1,6 @@
 // The bridge between the window (renderer) and the main process.
 import type { Settings } from './settings'
+import type { UsnCourse, UsnSemester } from './usn'
 
 export interface OpenedFile {
   path: string
@@ -66,6 +67,10 @@ export interface Api {
   pickSourceFiles(): Promise<string[]>
   readSourceFile(path: string): Promise<string>
   fetchUrl(url: string): Promise<FetchedPage>
+  /** Search USN's course plans for one term (code or name) */
+  searchUsnCourses(query: string, year: number, semester: UsnSemester): Promise<UsnCourse[]>
+  /** The newest course plan id for a code and version, or null */
+  newestUsnPlan(id: string): Promise<string | null>
   pickImage(): Promise<PickedImage | null>
   readClipboard(): Promise<string>
   writeClipboard(text: string): Promise<void>

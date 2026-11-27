@@ -25,7 +25,9 @@ read, change or describe anything outside this folder here.
   send content to any AI service itself. It may only drive the Copilot app
   the lecturer is signed in to, visibly and with a way to cancel. The only
   network access of its own is reading the web pages the lecturer adds as
-  sources.
+  sources, and, with the USN setup switched on, searching USN's public
+  course plan list when the lecturer searches for a course
+  (`src/main/usn.ts`).
 - Never use `…` or `...` in button or menu labels, and never let text be cut
   off: long values go in growing fields (`GrowText`), and buttons wrap.
 - **No administrator rights at runtime.** Write only to the user's own

@@ -8,6 +8,8 @@ import { spawn } from 'node:child_process'
 import { extractFile, SUPPORTED_EXTENSIONS } from './extract'
 import { fetchUrl } from './fetch'
 import { cancelCopilot, runCopilot } from './copilotAuto'
+import { newestUsnPlan, searchUsnCourses } from './usn'
+import type { UsnSemester } from '../shared/usn'
 import type { CopilotJob } from '../shared/api'
 import { defaultSettings, normalizeSettings, type Settings } from '../shared/settings'
 
@@ -172,6 +174,8 @@ function registerIpc(): void {
       })
     }
   })
+  ipcMain.handle('usn:search', (_e, q: string, year: number, semester: UsnSemester) => searchUsnCourses(String(q ?? ''), Number(year), semester === 'VÅR' ? 'VÅR' : 'HØST'))
+  ipcMain.handle('usn:newest', (_e, id: string) => newestUsnPlan(String(id ?? '')))
   ipcMain.handle('copilot:autoAvailable', () => process.platform === 'win32')
   ipcMain.handle('copilot:run', (e, job: CopilotJob) =>
     runCopilot(job, win, (ev) => {

@@ -16,6 +16,18 @@ export function SettingsView() {
       <h1>Innstillinger</h1>
 
       <section className="card">
+        <h2>USN-oppsett</h2>
+        <label className="inline">
+          <input type="checkbox" checked={settings.usn} onChange={(e) => set({ usn: e.target.checked })} />
+          Bruk USN-oppsett
+        </label>
+        <p className="muted small">
+          Farger og skrift i tråd med USNs visuelle profil, og et emnesøk under «Emne og pensum»: velg emnekode, år og semester, så bygges lenken til emneplanen.
+          Søket henter emnelisten fra USNs egne emneplansider. Skriftene er frie erstatninger (Fraunces og Inter), ikke USNs egne.
+        </p>
+      </section>
+
+      <section className="card">
         <h2>Copilot</h2>
         <label className="inline">
           <input type="checkbox" checked={settings.autoCopilot} onChange={(e) => set({ autoCopilot: e.target.checked })} />

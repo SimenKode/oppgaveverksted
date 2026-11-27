@@ -74,6 +74,12 @@ const api: Api = {
   openCopilot: async () => undefined,
   showInFolder: async () => undefined,
   openExternal: async (u) => void window.open(u),
+  searchUsnCourses: async (q, year, semester) =>
+    [
+      { code: 'PB1030', version: '1', year, semester, name: 'Geologi og geoteknikk', credits: '5', faculty: 'Fakultet for teknologi, naturvitenskap og maritime fag' },
+      { code: 'PB1031', version: '1', year, semester, name: 'Geoteknikk videregående', credits: '5', faculty: 'Fakultet for teknologi, naturvitenskap og maritime fag' }
+    ].filter((c) => !q.trim() || c.code.toLowerCase().includes(q.trim().toLowerCase()) || c.name.toLowerCase().includes(q.trim().toLowerCase())),
+  newestUsnPlan: async () => null,
   appInfo: async () => ({ version: 'dev', platform: 'web', userData: '(nettleser)' })
 }
 ;(window as unknown as { api: Api }).api = api

@@ -29,6 +29,8 @@ const api: Api = {
   readClipboard: call('clipboard:read') as Api['readClipboard'],
   writeClipboard: call('clipboard:write') as Api['writeClipboard'],
   openCopilot: call('copilot:open') as Api['openCopilot'],
+  searchUsnCourses: call('usn:search') as Api['searchUsnCourses'],
+  newestUsnPlan: call('usn:newest') as Api['newestUsnPlan'],
   showInFolder: call('shell:show') as Api['showInFolder'],
   openExternal: call('shell:external') as Api['openExternal'],
   appInfo: call('app:info') as Api['appInfo']

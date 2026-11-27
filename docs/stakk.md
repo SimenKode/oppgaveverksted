@@ -21,6 +21,8 @@ Lastes av hovedprosessen når programmet kjører.
 | docx | 9.16 | MIT | Word-eksport for ekstern kontroll |
 | lucide-react | 1.82 | ISC | Ikoner i verktøylinjene (bilde, lister, tabell, formel og så videre) |
 | katex | 0.19 | MIT | Viser formler (LaTeX) i lesevisningen og i formelfeltet |
+| @fontsource-variable/inter | 5.3 | OFL-1.1 | Brødtekst i USN-oppsettet (fri erstatning for USNs lisensierte skrift) |
+| @fontsource-variable/fraunces | 5.3 | OFL-1.1 | Overskrifter i USN-oppsettet (fri erstatning for USNs lisensierte skrift) |
 
 ## Verktøy for utvikling og bygging
 

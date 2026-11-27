@@ -4,6 +4,8 @@ import type { Source, SourceRole } from '@shared/model'
 import { uid } from '@shared/model'
 import { errorText } from '../errors'
 import { GrowText } from '../components/GrowText'
+import { UsnCoursePicker } from '../components/UsnCoursePicker'
+import { termLabel } from '@shared/usn'
 
 function fileName(p: string): string {
   return p.split(/[\\/]/).pop() || p
@@ -39,7 +41,7 @@ export function SourcesView() {
 }
 
 function SourceList({ role, title, help }: { role: SourceRole; title: string; help: string }) {
-  const { project, update, toast } = useApp()
+  const { project, update, toast, settings } = useApp()
   const [url, setUrl] = useState('')
   const list = project.sources.filter((s) => s.role === role)
 
@@ -84,11 +86,15 @@ function SourceList({ role, title, help }: { role: SourceRole; title: string; he
     }
   }
 
-  function addUrl() {
-    const u = url.trim()
+  function addUrl(raw = url, label = '') {
+    const u = raw.trim()
     if (!u) return
     const location = /^https?:\/\//i.test(u) ? u : `https://${u}`
-    const src: Source = { id: uid(), role, kind: 'url', location, label: location, text: '', status: 'new', include: true, mode: 'text' }
+    if (list.some((s) => s.location === location)) {
+      toast('Den lenken er allerede lagt til.')
+      return
+    }
+    const src: Source = { id: uid(), role, kind: 'url', location, label: label || location, text: '', status: 'new', include: true, mode: 'text' }
     update((d) => void d.sources.push(src))
     setUrl('')
     void read(src)
@@ -107,6 +113,18 @@ function SourceList({ role, title, help }: { role: SourceRole; title: string; he
     <section className="card">
       <h2>{title}</h2>
       <p className="muted">{help}</p>
+      {role === 'course' && settings.usn && (
+        <UsnCoursePicker
+          initialCode={project.courseCode}
+          onPick={(c) => {
+            update((d) => {
+              d.courseCode = c.code
+              d.semester = termLabel(c.year, c.semester)
+            })
+            addUrl(c.url, `Emneplan ${c.code}${c.name ? ` ${c.name}` : ''} (${termLabel(c.year, c.semester)})`)
+          }}
+        />
+      )}
       <div className="row">
         <input
           className="grow"
@@ -115,7 +133,7 @@ function SourceList({ role, title, help }: { role: SourceRole; title: string; he
           onChange={(e) => setUrl(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && addUrl()}
         />
-        <button onClick={addUrl}>Legg til lenke</button>
+        <button onClick={() => addUrl()}>Legg til lenke</button>
         <button onClick={addFiles}>Legg til filer</button>
       </div>
       {list.length === 0 && <p className="empty">Ingen kilder ennå.</p>}

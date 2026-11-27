@@ -6,6 +6,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { extractDocx, extractPdf, extractPptx } from './extract'
 import type { FetchedPage } from '../shared/api'
+import { parsePlan, planId } from '../shared/usn'
+import { readUsnPlan } from './usn'
 
 const PARTITION = 'sources'
 
@@ -23,6 +25,16 @@ export async function fetchUrl(raw: string): Promise<FetchedPage> {
   if (!hardened) {
     hardenSession()
     hardened = true
+  }
+
+  // A USN course plan: read it from the API the page itself uses (faster and
+  // more reliable than rendering the page). Fall back to the page.
+  const usn = url.hostname.endsWith('usn.no') ? parsePlan(raw) : null
+  if (usn) {
+    // null: no such plan; undefined: the API could not be reached
+    const plan = await readUsnPlan(planId(usn)).catch(() => undefined)
+    if (plan === null) throw new Error(`USN har ingen emneplan for ${planId(usn).replace(/_/g, ' ')}. Sjekk emnekode, år og semester.`)
+    if (plan) return { title: plan.title, text: plan.text, url: url.toString() }
   }
 
   // Documents linked directly (PDF, Word, PowerPoint) are downloaded and read.

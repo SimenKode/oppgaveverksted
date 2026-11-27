@@ -128,7 +128,7 @@ function Shell() {
   }
 
   return (
-    <div className="shell">
+    <div className={`shell${app.settings.usn ? ' theme-usn' : ''}`}>
       <header className="topbar">
         <div className="brand">Oppgaveverksted</div>
         <button className="project-title" title="Endre navnet under «Emne og pensum»" onClick={() => setView('kilder')}>

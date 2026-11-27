@@ -33,6 +33,8 @@ export interface Settings {
   wiseflowUserId: number | null
   /** Put the answer key in the item note too (author-only field) */
   answerKeyInNote: boolean
+  /** USN setup: colours and type close to USN's visual profile, and the USN course picker */
+  usn: boolean
 }
 
 export const defaultSettings = (): Settings => ({
@@ -49,7 +51,8 @@ export const defaultSettings = (): Settings => ({
   thinkDeeper: true,
   watchClipboard: true,
   wiseflowUserId: null,
-  answerKeyInNote: true
+  answerKeyInNote: true,
+  usn: false
 })
 
 /** What each target opens. Opening a URI never needs administrator rights. */
