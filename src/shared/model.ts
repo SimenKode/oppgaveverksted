@@ -264,16 +264,42 @@ export interface Order {
   essayMaxWords: number
 }
 
+/** Remarks of one kind from Copilot: what is wrong, and what to do about it */
+export interface ReviewNotes {
+  issues: string[]
+  suggestions: string[]
+}
+
+/** Academic approval of one task (its own Copilot conversation) */
+export type Approval = 'godkjent' | 'merknader' | 'ikke_godkjent'
+
+export const APPROVAL_LABELS: Record<Approval, string> = {
+  godkjent: 'Faglig godkjent',
+  merknader: 'Godkjent med merknader',
+  ikke_godkjent: 'Ikke faglig godkjent'
+}
+
 export interface ReviewItem {
   /** Task id this feedback is about, or '' for general */
   taskId: string
   taskNumber: number
   title: string
   severity: 'ok' | 'mindre' | 'alvorlig'
+  /** Faglige merknader: faglig innhold, korrekthet, fasit */
+  academic?: ReviewNotes
+  /** Oppgavestrukturelle merknader: oppgavetype, gale alternativer, formulering, poeng, oppsett i WISEflow */
+  structural?: ReviewNotes
+  /** Remarks without a kind (older checks, or when Copilot did not sort them) */
   issues: string[]
   suggestions: string[]
   /** A revised task from Copilot, if it suggested one */
   revised?: Task
+  /** Set by an academic approval */
+  approval?: Approval
+  /** Fingerprint of the task when it was approved; another value means it changed since */
+  approvalKey?: string
+  /** What Copilot changed the last time it revised the task */
+  changes?: { academic: string[]; structural: string[] }
 }
 
 export interface Review {

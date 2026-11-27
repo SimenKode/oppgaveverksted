@@ -419,6 +419,13 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
 
 // ------------------------------------------------------------ quality check
 
+/** The two kinds of remarks, kept apart in every reply */
+const REMARK_KINDS =
+  'Skill mellom to slags merknader. Faglige merknader gjelder faglig innhold, korrekthet, fasit og sensorveiledning, kildebruk og nivå. ' +
+  'Oppgavestrukturelle merknader gjelder oppgavetype, gale alternativer, formulering og språk, poeng og oppsett i WISEflow. ' +
+  'Hver merknad skal stå under riktig slag. «problemer» er det som er galt eller svakt, «forslag» er konkrete endringer. ' +
+  'Ikke skriv ros eller bekreftelser i listene; la dem være tomme når alt er i orden.'
+
 /** Tasks as JSON, numbered as in the quiz (all = the whole quiz, for numbering) */
 export function numberedTasksJson(tasks: Task[], all: Task[] = tasks): string {
   return JSON.stringify(
@@ -445,18 +452,28 @@ export function buildReviewPlan(project: Project, settings: Settings, tasks: Tas
     .join('\n\n')
 
   const lines: string[] = []
-  lines.push('## Kontroller hver oppgave for')
+  lines.push('## Kontroller hver oppgave')
+  lines.push(REMARK_KINDS)
+  lines.push('')
+  lines.push('### Faglig')
   lines.push(
     [
-      '1. Faglig korrekthet: Er fasiten riktig? Kan noen gale alternativer forsvares som riktige, eller er noen riktige egentlig gale?',
-      '2. Entydighet: Kan oppgaven tolkes på mer enn én måte? Er plasseringene i klassifisering og svarene i fyll-inn entydige?',
-      `3. Gale alternativer i flervalg: Er de troverdige? Har de samme lengde og form som de riktige? Er det n + ${o.wrongOptionsExtra} alternativer for n riktige? Gir noe formuleringen svaret bort?`,
-      '4. Nivå: Passer oppgaven til læringsutbyttet og ønsket nivå' +
+      '1. Faglig korrekthet: Er fasiten riktig og fullstendig? Kan noen gale alternativer forsvares som riktige, eller er noen riktige egentlig gale?',
+      '2. Kildene: Stemmer oppgaven og fasiten med pensum og emnebeskrivelsen?',
+      '3. Nivå: Passer oppgaven til læringsutbyttet og ønsket nivå' +
         (o.levels.length ? ` (${o.levels.join(', ')}, vanskegrad ${o.difficulty})` : '') +
         '?',
-      '5. Språk: Er teksten klar, kort og uten unødvendig vanskelige ord? Rettskriving?',
-      '6. Poeng: Er vektingen rimelig (skriveoppgaver bør gi mer enn lukkede oppgaver)? Kan noen få poeng ved å gjette eller krysse av for alt?',
-      '7. Fasit og sensorveiledning: Er den god nok til at en annen sensor kan rette likt?'
+      '4. Fasit og sensorveiledning: Er den god nok til at en annen sensor kan rette likt?'
+    ].join('\n')
+  )
+  lines.push('### Oppgavestruktur')
+  lines.push(
+    [
+      '5. Oppgavetype: Er typen riktig for det som skal måles (f.eks. tegning i stedet for essay, klassifisering i stedet for flere flervalg)?',
+      `6. Gale alternativer i flervalg: Er de troverdige? Har de samme lengde og form som de riktige? Er det n + ${o.wrongOptionsExtra} alternativer for n riktige? Gir noe formuleringen svaret bort?`,
+      '7. Entydighet og formulering: Kan oppgaven tolkes på mer enn én måte? Er teksten klar og kort, uten unødvendig vanskelige ord? Rettskriving?',
+      '8. Poeng: Er vektingen rimelig (skriveoppgaver bør gi mer enn lukkede oppgaver)? Kan noen få poeng ved å gjette eller krysse av for alt?',
+      '9. Oppsett i WISEflow: Er plasseringene i klassifisering og svarene i fyll-inn entydige for automatisk retting? Passer delene sammen i en sammensatt oppgave?'
     ].join('\n')
   )
   const part = tasks.length < project.tasks.length
@@ -479,6 +496,7 @@ export function buildReviewPlan(project: Project, settings: Settings, tasks: Tas
   lines.push(
     `Svar med nøyaktig én kodeblokk merket json og ingen tekst før eller etter. Feltet «${MARKER_KEY}» skal ha verdien «kontroll». ` +
       'Ta med alle oppgavene i «oppgaver», også de som er i orden (alvorlighet «ok»). ' +
+      'Legg faglige merknader i «faglig» og oppgavestrukturelle i «struktur», med tomme lister når det ikke er noe å si. ' +
       'Når en oppgave har problemer du kan rette, legg en forbedret versjon i «revidert», med samme oppbygging som oppgaven du fikk (tittel, tema, deler). ' +
       'Skriv vanlig tekst uten HTML eller Markdown.'
   )
@@ -494,8 +512,8 @@ export function buildReviewPlan(project: Project, settings: Settings, tasks: Tas
               nr: 1,
               tittel: '…',
               alvorlighet: 'ok | mindre | alvorlig',
-              problemer: ['…'],
-              forslag: ['…'],
+              faglig: { alvorlighet: 'ok | mindre | alvorlig', problemer: ['…'], forslag: ['…'] },
+              struktur: { alvorlighet: 'ok | mindre | alvorlig', problemer: ['…'], forslag: ['…'] },
               revidert: { tittel: '…', tema: '…', deler: ['… samme format som i oppgavesettet …'] }
             }
           ]
@@ -521,16 +539,144 @@ export function buildReviewPlan(project: Project, settings: Settings, tasks: Tas
   return { messages, attachments, notes }
 }
 
-// ------------------------------------------------------------ improve one task
+// ------------------------------------------------------------ revise / make again as another type
 
-export function buildImprovePlan(project: Project, _settings: Settings, task: Task, wish: string): PromptPlan {
-  const text = [
-    '# Oppgaveverksted: forbedre én oppgave',
-    `Du er en erfaren faglærer og eksamensforfatter i ${courseName(project)}. Forbedre oppgaven under.`,
-    `Hva faglæreren ønsker: ${wish.trim() || 'Gjør oppgaven tydeligere og faglig sterkere, med bedre gale alternativer og en god fasit.'}`,
-    'Behold oppgavetypen med mindre ønsket sier noe annet. Kontroller at fasiten er faglig riktig.',
-    `Svar med nøyaktig én kodeblokk merket json og ingen tekst før eller etter, med «${MARKER_KEY}»: «oppgaver» og oppgaven i lista «oppgaver», i samme format som du får den. Skriv vanlig tekst uten HTML eller Markdown.`,
-    '```json\n' + JSON.stringify({ [MARKER_KEY]: 'oppgaver', oppgaver: [taskToAi(task)] }, null, 2) + '\n```'
-  ].join('\n\n')
-  return { messages: [{ label: 'Melding', text }], attachments: [], notes: [] }
+/**
+ * Ask Copilot to revise the tasks, or make them again as another type. The
+ * reply holds one task per task sent, with "nr" as in the quiz and a list of
+ * what changed, sorted into academic and structural changes.
+ */
+export function buildRevisePlan(project: Project, settings: Settings, tasks: Task[], wish: string, newType?: QuestionType): PromptPlan {
+  const notes: string[] = []
+  const { blocks, attachments } = settings.sourcesInReview
+    ? sourceBlocks(project, settings, notes)
+    : { blocks: [] as Block[], attachments: [] as Source[] }
+  const many = tasks.length > 1
+  const head = [
+    newType ? '# Oppgaveverksted: lag oppgaver på nytt som en annen type' : '# Oppgaveverksted: revider oppgaver',
+    `Du er en erfaren faglærer og eksamensforfatter i ${courseName(project)}. Prøven gjennomføres i WISEflow (FLOWmulti).`,
+    attachmentLines(attachments)
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const lines: string[] = []
+  lines.push('## Oppdraget')
+  if (newType && newType !== 'raw') {
+    lines.push(
+      `Lag ${many ? 'hver av oppgavene' : 'oppgaven'} under på nytt som ${TYPE_LABELS[newType].toLowerCase()} (type «${AI_TYPE_NAMES[newType]}»). ` +
+        'Behold læringsutbyttet, temaet og poengsummen. Skriv ny oppgavetekst og ny fasit som passer til den nye typen. En sammensatt oppgave kan beholde passasjen.'
+    )
+    lines.push(`### Krav til ${TYPE_LABELS[newType]}`)
+    for (const rule of TYPE_RULES[newType](project.order)) lines.push(`- ${rule}`)
+  } else {
+    lines.push(`Forbedre ${many ? 'oppgavene' : 'oppgaven'} under. Behold oppgavetypen med mindre ønsket sier noe annet.`)
+  }
+  if (wish.trim()) lines.push(`Hva faglæreren ønsker: ${wish.trim()}`)
+  else if (!newType) lines.push('Gjør oppgaven tydeligere og faglig sterkere, med bedre gale alternativer og en god fasit.')
+  lines.push('Kontroller at fasiten er faglig riktig ut fra kildene.')
+  lines.push('')
+  lines.push('## Prinsipper')
+  for (const p of MANUAL_PRINCIPLES) lines.push(`- ${p}`)
+  lines.push('')
+  lines.push('## Svarformat')
+  lines.push(
+    `Svar med nøyaktig én kodeblokk merket json og ingen tekst før eller etter, med «${MARKER_KEY}»: «oppgaver» og én oppgave per oppgave du fikk i lista «oppgaver». ` +
+      'Behold «nr». Skriv i «endringer» hva du endret, med faglige endringer (innhold, korrekthet, fasit) i «faglig» og oppgavestrukturelle endringer (type, alternativer, formulering, poeng, oppsett i WISEflow) i «struktur». ' +
+      'Skriv vanlig tekst uten HTML eller Markdown.'
+  )
+  const example: Record<string, unknown> = {
+    nr: 1,
+    tittel: '…',
+    tema: '…',
+    deler: [newType && newType !== 'raw' ? EXAMPLES[newType] : '… samme format som oppgaven du fikk …'],
+    endringer: { faglig: ['…'], struktur: ['…'] }
+  }
+  lines.push('```json\n' + JSON.stringify({ [MARKER_KEY]: 'oppgaver', oppgaver: [example] }, null, 2) + '\n```')
+  lines.push('')
+  lines.push(`## ${many ? `Oppgavene (${tasks.length})` : 'Oppgaven'}`)
+  lines.push('Feltet «fasit» er sensorens fasit og vises ikke for kandidaten.')
+  lines.push('```json\n' + numberedTasksJson(tasks, project.tasks) + '\n```')
+  const messages = packMessages(head, blocks, lines.join('\n'), settings, newType ? 'nye oppgaver' : 'en revisjon')
+  return { messages, attachments, notes }
+}
+
+// ------------------------------------------------------------ academic approval
+
+const APPROVAL_FORMAT = (task: Task, all: Task[]): string =>
+  '```json\n' +
+  JSON.stringify(
+    {
+      [MARKER_KEY]: 'godkjenning',
+      oppgaver: [
+        {
+          nr: all.indexOf(task) + 1,
+          tittel: '…',
+          vurdering: 'godkjent | godkjent med merknader | ikke godkjent',
+          faglig: { alvorlighet: 'ok | mindre | alvorlig', problemer: ['…'], forslag: ['…'] },
+          struktur: { alvorlighet: 'ok | mindre | alvorlig', problemer: ['…'], forslag: ['…'] },
+          revidert: null
+        }
+      ]
+    },
+    null,
+    2
+  ) +
+  '\n```'
+
+/**
+ * Academic approval runs in its own conversation, one task per message. The
+ * first message explains the job (and carries the sources); the later ones
+ * only send the next task.
+ */
+export function buildApprovalPlan(project: Project, settings: Settings, task: Task, index: number, count: number): PromptPlan {
+  const notes: string[] = []
+  const taskJson = '```json\n' + numberedTasksJson([task], project.tasks) + '\n```'
+  if (index > 0) {
+    const text = [
+      `# Oppgaveverksted: faglig godkjenning, oppgave ${index + 1} av ${count}`,
+      'Samme jobb og samme svarformat som før. Vurder denne oppgaven alene.',
+      APPROVAL_FORMAT(task, project.tasks),
+      '## Oppgaven',
+      taskJson
+    ].join('\n\n')
+    return { messages: [{ label: 'Melding', text }], attachments: [], notes }
+  }
+  const { blocks, attachments } = sourceBlocks(project, settings, notes)
+  const head = [
+    '# Oppgaveverksted: faglig godkjenning',
+    `Du er faglig ansvarlig og fagfelle i ${courseName(project)}. Jobben din i denne samtalen er å faglig godkjenne oppgaver til en digital prøve i WISEflow, én og én. Jeg sender én oppgave per melding${count > 1 ? `, ${count} i alt` : ''}.`,
+    'Tenk grundig gjennom faginnholdet før du svarer. Vurder oppgaven som en svak, en middels og en sterk student ville løst den.',
+    attachmentLines(attachments)
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const lines: string[] = []
+  lines.push('## Slik vurderer du')
+  lines.push(
+    [
+      '- Er oppgaven faglig riktig, og stemmer den med pensum og emnebeskrivelsen?',
+      '- Er fasiten riktig og fullstendig? Er alle riktige svar merket riktige, og er de gale alternativene faktisk gale?',
+      '- Har oppgaven én faglig forsvarlig tolkning?',
+      '- Måler den et læringsutbytte i emnet, på et rimelig nivå?',
+      '- Kan en annen sensor rette likt ut fra fasiten og sensorveiledningen?'
+    ].join('\n')
+  )
+  lines.push(
+    '«vurdering» bygger bare på det faglige: «godkjent» når oppgaven kan brukes som den er, «godkjent med merknader» når den kan brukes, men bør forbedres, og «ikke godkjent» når den har faglige feil.'
+  )
+  lines.push(REMARK_KINDS + ' Oppgavestrukturelle merknader avgjør ikke godkjenningen.')
+  lines.push('La «revidert» være null, med mindre oppgaven ikke kan godkjennes og du kan rette den. Da legger du en rettet versjon der, med samme oppbygging som oppgaven (tittel, tema, deler).')
+  lines.push('Teksten «(n rette svar)» i flervalg legges til av programmet. Feltet «poenggivning» viser hvordan WISEflow retter delen automatisk.')
+  lines.push('')
+  lines.push('## Svarformat')
+  lines.push(
+    `Svar på hver melding med nøyaktig én kodeblokk merket json og ingen tekst før eller etter. Feltet «${MARKER_KEY}» skal ha verdien «godkjenning». Skriv vanlig tekst uten HTML eller Markdown.`
+  )
+  lines.push(APPROVAL_FORMAT(task, project.tasks))
+  lines.push('')
+  lines.push(`## Oppgave 1 av ${count}`)
+  lines.push('Feltet «fasit» er sensorens fasit og vises ikke for kandidaten.')
+  lines.push(taskJson)
+  const messages = packMessages(head, blocks, lines.join('\n'), settings, 'en faglig godkjenning')
+  return { messages, attachments, notes }
 }

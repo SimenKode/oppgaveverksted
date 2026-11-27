@@ -92,7 +92,7 @@ export function replyKind(json: unknown): ReplyKind | null {
   const o = json as Record<string, unknown>
   const m = String(o[MARKER_KEY] ?? '').toLowerCase()
   if (m.startsWith('oppgave')) return 'oppgaver'
-  if (m.startsWith('kontroll')) return 'kontroll'
+  if (m.startsWith('kontroll') || m.startsWith('godkjenn')) return 'kontroll'
   if (Array.isArray(o.oppgaver) && o.oppgaver.some((t) => t && typeof t === 'object' && ('deler' in t || 'type' in t)))
     return 'oppgaver'
   if ('helhetsvurdering' in o) return 'kontroll'

@@ -1,22 +1,78 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../state'
-import type { Part, QuestionType, Task } from '@shared/model'
+import type { Part, QuestionType, Review, Task } from '@shared/model'
 import { CREATABLE_TYPES, newPart, newTask, TYPE_LABELS, taskPoints, uid } from '@shared/model'
 import { lintProject, type LintIssue } from '@shared/lint'
 import { fmt } from '@shared/scoring'
 import { PartEditor, typeLabel, type Patch } from '../editors/PartEditor'
 import { CopilotDialog } from '../components/CopilotDialog'
 import { GrowText } from '../components/GrowText'
-import { buildImprovePlan } from '@shared/ai/prompts'
-import { aiTasksToTasks } from '@shared/ai/schema'
-import type { PromptPlan } from '@shared/ai/prompts'
+import { TaskPreview } from '../components/TaskPreview'
+import { ApprovalTag, approvalState, ReviewNotesView, severityLabel } from '../components/ReviewNotes'
+import { buildApprovalPlan, buildRevisePlan, type PromptPlan } from '@shared/ai/prompts'
+import { mergeReviewItems, reviewFromJson, revisedFromJson } from '@shared/ai/review'
+
+type Mode = 'les' | 'rediger'
+type StatusFilter = 'alle' | 'feil' | 'merknader' | 'ikke-godkjent' | 'godkjent'
+
+const FILTERS: Record<StatusFilter, string> = {
+  alle: 'Alle oppgaver',
+  feil: 'Med feil eller advarsler',
+  merknader: 'Med merknader fra Copilot',
+  'ikke-godkjent': 'Ikke faglig godkjent ennå',
+  godkjent: 'Faglig godkjent'
+}
+
+/** A Copilot job on the chosen tasks */
+type Job =
+  | { kind: 'approval'; tasks: Task[]; index: number; plan: PromptPlan }
+  | { kind: 'revise'; tasks: Task[]; batches: Task[][]; batch: number; wish: string; newType?: QuestionType; plan: PromptPlan }
+
+const emptyReview = (): Review => ({ createdAt: new Date().toISOString(), summary: '', overall: '', items: [] })
 
 export function TasksView() {
-  const { project, update, selectedTaskId, select, setView } = useApp()
+  const { project, update, selectedTaskId, select, setView, settings, toast } = useApp()
   const [filter, setFilter] = useState('')
+  const [status, setStatus] = useState<StatusFilter>('alle')
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [mode, setModeState] = useState<Mode>(() => (localStorage.getItem('ov.taskMode') === 'rediger' ? 'rediger' : 'les'))
+  const [ask, setAsk] = useState<{ kind: 'revise' | 'retype'; ids: string[] } | null>(null)
+  const [job, setJob] = useState<Job | null>(null)
+  const setMode = (m: Mode) => {
+    localStorage.setItem('ov.taskMode', m)
+    setModeState(m)
+  }
   const issues = lintProject(project)
   const task = project.tasks.find((t) => t.id === selectedTaskId) ?? project.tasks[0] ?? null
-  const shown = project.tasks.filter((t) => !filter || t.title.toLowerCase().includes(filter.toLowerCase()) || t.topic.toLowerCase().includes(filter.toLowerCase()))
+  const reviewOf = (id: string) => project.review?.items.find((r) => r.taskId === id)
+
+  // Forget checks on tasks that are gone
+  useEffect(() => {
+    const ids = new Set(project.tasks.map((t) => t.id))
+    if ([...checked].some((id) => !ids.has(id))) setChecked(new Set([...checked].filter((id) => ids.has(id))))
+  }, [project.tasks, checked])
+
+  const shown = project.tasks.filter((t) => {
+    const q = filter.toLowerCase()
+    if (q && !t.title.toLowerCase().includes(q) && !t.topic.toLowerCase().includes(q)) return false
+    const rev = reviewOf(t.id)
+    const appr = approvalState(rev, t)
+    switch (status) {
+      case 'feil':
+        return issues.some((i) => i.taskId === t.id)
+      case 'merknader':
+        return !!rev && rev.severity !== 'ok'
+      case 'ikke-godkjent':
+        return !appr || appr.className !== 'godkjent'
+      case 'godkjent':
+        return appr?.className === 'godkjent'
+      default:
+        return true
+    }
+  })
+  const chosen = project.tasks.filter((t) => checked.has(t.id))
+  const chosenPoints = chosen.reduce((n, t) => n + taskPoints(t), 0)
+  const allShownChecked = shown.length > 0 && shown.every((t) => checked.has(t.id))
 
   function add(type: QuestionType) {
     const t = newTask(type, `Ny oppgave ${project.tasks.length + 1}`)
@@ -25,14 +81,114 @@ export function TasksView() {
       d.tasks.splice(i >= 0 ? i + 1 : d.tasks.length, 0, t)
     })
     select(t.id)
+    setMode('rediger')
+  }
+
+  function toggle(id: string, on: boolean) {
+    const s = new Set(checked)
+    if (on) s.add(id)
+    else s.delete(id)
+    setChecked(s)
+  }
+
+  // ---------------------------------------------------------------- Copilot jobs
+  function startApproval(tasks: Task[]) {
+    setJob({ kind: 'approval', tasks, index: 0, plan: buildApprovalPlan(project, settings, tasks[0], 0, tasks.length) })
+  }
+  function startRevise(tasks: Task[], wish: string, newType?: QuestionType) {
+    const size = Math.max(1, settings.reviewBatch)
+    const batches: Task[][] = []
+    for (let i = 0; i < tasks.length; i += size) batches.push(tasks.slice(i, i + size))
+    setJob({ kind: 'revise', tasks, batches, batch: 0, wish, newType, plan: buildRevisePlan(project, settings, batches[0], wish, newType) })
+  }
+
+  function onApprovalReply(j: Extract<Job, { kind: 'approval' }>, json: unknown) {
+    const t = j.tasks[j.index]
+    const { review, warnings } = reviewFromJson(json, [t], project.tasks)
+    const item = review.items.find((i) => i.taskId === t.id)
+    if (!item) return { ok: false, message: 'Fant ingen vurdering av oppgaven i svaret.', warnings }
+    update((d) => {
+      const nr = d.tasks.findIndex((x) => x.id === t.id) + 1
+      if (nr > 0) item.taskNumber = nr
+      d.review = d.review ?? emptyReview()
+      d.review.items = mergeReviewItems(d.review.items, [item])
+    })
+    const label = item.approval === 'godkjent' ? 'godkjent' : item.approval === 'merknader' ? 'godkjent med merknader' : item.approval ? 'ikke godkjent' : 'vurdert'
+    return { ok: true, message: `«${t.title}» er ${label}.`, warnings }
+  }
+
+  function onReviseReply(j: Extract<Job, { kind: 'revise' }>, json: unknown) {
+    const sent = j.batches[j.batch]
+    const { revised, warnings } = revisedFromJson(json, sent, project.tasks)
+    if (!revised.length) return { ok: false, message: 'Fant ingen oppgaver i svaret.', warnings }
+    update((d) => {
+      for (const r of revised) {
+        const i = d.tasks.findIndex((x) => x.id === r.taskId)
+        if (i < 0) continue
+        d.tasks[i] = r.task
+        d.review = d.review ?? emptyReview()
+        const it = d.review.items.find((x) => x.taskId === r.taskId)
+        if (it) {
+          it.changes = r.changes
+          it.revised = undefined
+        } else {
+          d.review.items.push({ taskId: r.taskId, taskNumber: i + 1, title: r.task.title, severity: 'ok', issues: [], suggestions: [], changes: r.changes })
+          d.review.items.sort((a, b) => a.taskNumber - b.taskNumber)
+        }
+      }
+    })
+    toast('Oppgavene er byttet ut med Copilots versjoner. Angre (Ctrl+Z) for å gå tilbake.')
+    return {
+      ok: true,
+      message: `${revised.length} oppgave${revised.length === 1 ? '' : 'r'} er oppdatert. Bruk Angre om du vil tilbake.`,
+      warnings
+    }
   }
 
   return (
     <div className="tasks-layout">
       <aside className="task-list">
-        <div className="row">
-          <input className="grow" placeholder="Søk i oppgaver" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input placeholder="Søk i oppgaver" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="Vis">
+          {Object.entries(FILTERS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <div className="list-summary">
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={allShownChecked}
+              onChange={(e) => setChecked(e.target.checked ? new Set([...checked, ...shown.map((t) => t.id)]) : new Set([...checked].filter((id) => !shown.some((t) => t.id === id))))}
+            />
+            Velg alle viste
+          </label>
+          <span className="muted small">
+            {shown.length === project.tasks.length ? `${project.tasks.length} oppgaver` : `${shown.length} av ${project.tasks.length} vist`} ·{' '}
+            {fmt(project.tasks.reduce((n, t) => n + taskPoints(t), 0))} poeng
+          </span>
         </div>
+
+        {chosen.length > 0 && (
+          <div className="selection">
+            <div className="selection-head">
+              <strong>
+                {chosen.length} valgt · {fmt(chosenPoints)} poeng
+              </strong>
+              <button className="link" onClick={() => setChecked(new Set())}>
+                Fjern valget
+              </button>
+            </div>
+            <button className="primary" onClick={() => startApproval(chosen)}>
+              Faglig godkjenning i Copilot
+            </button>
+            <button onClick={() => setAsk({ kind: 'revise', ids: chosen.map((t) => t.id) })}>Revider med Copilot</button>
+            <button onClick={() => setAsk({ kind: 'retype', ids: chosen.map((t) => t.id) })}>Lag på nytt som en annen type</button>
+          </div>
+        )}
+
         <AddMenu label="Ny oppgave" onPick={add} />
         {project.tasks.length === 0 && (
           <div className="empty">
@@ -43,22 +199,37 @@ export function TasksView() {
             eller åpne en WISEflow-eksport.
           </div>
         )}
+        {project.tasks.length > 0 && shown.length === 0 && <div className="empty">Ingen oppgaver passer med søket eller filteret.</div>}
         <ol>
           {shown.map((t) => {
             const n = project.tasks.indexOf(t) + 1
             const ti = issues.filter((i) => i.taskId === t.id)
             const err = ti.some((i) => i.level === 'feil')
-            const rev = project.review?.items.find((r) => r.taskId === t.id)
+            const rev = reviewOf(t.id)
             return (
-              <li key={t.id} className={t.id === task?.id ? 'active' : ''} onClick={() => select(t.id)}>
-                <div className="t-title">
-                  <span className="t-num">{n}.</span> {t.title || '(uten tittel)'}
-                </div>
-                <div className="t-meta">
-                  {t.parts.map((p) => TYPE_LABELS[p.type]).join(' + ')} · {fmt(taskPoints(t))} p
-                  {err && <span className="dot bad" title="Har feil som må rettes" />}
-                  {!err && ti.length > 0 && <span className="dot warn" title="Har advarsler" />}
-                  {rev && rev.severity !== 'ok' && <span className={`tag ${rev.severity}`}>Copilot: {rev.severity}</span>}
+              <li key={t.id} className={`${t.id === task?.id ? 'active' : ''} ${checked.has(t.id) ? 'checked' : ''}`} onClick={() => select(t.id)}>
+                <input
+                  type="checkbox"
+                  className="pick"
+                  checked={checked.has(t.id)}
+                  aria-label={`Velg oppgave ${n}`}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => toggle(t.id, e.target.checked)}
+                />
+                <div className="t-body">
+                  <div className="t-title">
+                    <span className="t-num">{n}.</span> {t.title || '(uten tittel)'}
+                  </div>
+                  <div className="t-meta">
+                    <span>{t.parts.map((p) => TYPE_LABELS[p.type]).join(' + ')}</span>
+                    <span className="t-points">{fmt(taskPoints(t))} p</span>
+                  </div>
+                  <div className="t-status">
+                    {err && <span className="tag bad">Feil som må rettes</span>}
+                    {!err && ti.length > 0 && <span className="tag warn">Advarsel</span>}
+                    {rev && rev.severity !== 'ok' && <span className={`tag ${rev.severity}`}>Copilot: {severityLabel(rev.severity)}</span>}
+                    <ApprovalTag item={rev} task={t} />
+                  </div>
                 </div>
               </li>
             )
@@ -66,8 +237,128 @@ export function TasksView() {
         </ol>
       </aside>
       <section className="task-editor">
-        {task ? <TaskEditor key={task.id} task={task} issues={issues.filter((i) => i.taskId === task.id)} /> : <div className="empty big">Velg eller lag en oppgave.</div>}
+        {task ? (
+          <TaskEditor
+            key={task.id}
+            task={task}
+            issues={issues.filter((i) => i.taskId === task.id)}
+            mode={mode}
+            setMode={setMode}
+            onRevise={() => setAsk({ kind: 'revise', ids: [task.id] })}
+            onApprove={() => startApproval([task])}
+          />
+        ) : (
+          <div className="empty big">Velg eller lag en oppgave.</div>
+        )}
       </section>
+
+      {ask && (
+        <AskDialog
+          kind={ask.kind}
+          count={ask.ids.length}
+          onCancel={() => setAsk(null)}
+          onRun={(wish, type) => {
+            const tasks = project.tasks.filter((t) => ask.ids.includes(t.id))
+            setAsk(null)
+            startRevise(tasks, wish, type)
+          }}
+        />
+      )}
+
+      {job?.kind === 'approval' && (
+        <CopilotDialog
+          title={`Faglig godkjenning${job.tasks.length > 1 ? ` (oppgave ${job.index + 1} av ${job.tasks.length})` : ''}`}
+          plan={job.plan}
+          expect="kontroll"
+          onReply={(json) => onApprovalReply(job, json)}
+          next={
+            job.index + 1 < job.tasks.length
+              ? {
+                  label: `Neste oppgave (${job.index + 2} av ${job.tasks.length})`,
+                  run: () => setJob({ ...job, index: job.index + 1, plan: buildApprovalPlan(project, settings, job.tasks[job.index + 1], job.index + 1, job.tasks.length) })
+                }
+              : undefined
+          }
+          onClose={() => setJob(null)}
+        />
+      )}
+      {job?.kind === 'revise' && (
+        <CopilotDialog
+          title={`${job.newType ? `Lag på nytt som ${TYPE_LABELS[job.newType].toLowerCase()}` : 'Revider med Copilot'}${job.batches.length > 1 ? ` (gruppe ${job.batch + 1} av ${job.batches.length})` : ''}`}
+          plan={job.plan}
+          expect="oppgaver"
+          onReply={(json) => onReviseReply(job, json)}
+          next={
+            job.batch + 1 < job.batches.length
+              ? {
+                  label: `Neste gruppe (${job.batch + 2} av ${job.batches.length})`,
+                  run: () => {
+                    // Build from the quiz as it is now (the previous group may have changed)
+                    const ids = job.batches[job.batch + 1].map((t) => t.id)
+                    const now = project.tasks.filter((t) => ids.includes(t.id))
+                    setJob({ ...job, batch: job.batch + 1, plan: buildRevisePlan(project, settings, now, job.wish, job.newType) })
+                  }
+                }
+              : undefined
+          }
+          onClose={() => setJob(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function AskDialog({ kind, count, onCancel, onRun }: { kind: 'revise' | 'retype'; count: number; onCancel: () => void; onRun: (wish: string, type?: QuestionType) => void }) {
+  const [wish, setWish] = useState('')
+  const [type, setType] = useState<QuestionType>('classification')
+  const what = count === 1 ? 'oppgaven' : `de ${count} oppgavene`
+  return (
+    <div className="modal-back">
+      <div className="modal">
+        <header>
+          <h2>{kind === 'revise' ? 'Revider med Copilot' : 'Lag på nytt som en annen type'}</h2>
+          <button className="close" onClick={onCancel} aria-label="Lukk">
+            ×
+          </button>
+        </header>
+        <div className="modal-body">
+          {kind === 'retype' && (
+            <label>
+              Ny oppgavetype for {what}
+              <select value={type} onChange={(e) => setType(e.target.value as QuestionType)}>
+                {CREATABLE_TYPES.filter((t) => t !== 'passage').map((t) => (
+                  <option key={t} value={t}>
+                    {TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            {kind === 'revise' ? `Hva vil du ha forbedret i ${what}? (valgfritt)` : 'Andre ønsker (valgfritt)'}
+            <textarea
+              rows={4}
+              autoFocus
+              value={wish}
+              onChange={(e) => setWish(e.target.value)}
+              placeholder={
+                kind === 'revise'
+                  ? 'For eksempel: bedre gale alternativer, gjør den vanskeligere, skriv en grundigere sensorveiledning'
+                  : 'For eksempel: bruk rader for tiltak og kolonner for risiko'
+              }
+            />
+          </label>
+          <p className="muted small">
+            Copilot sender tilbake nye versjoner, og programmet bytter dem inn. Du kan angre (Ctrl+Z). Copilot skriver også hva den endret, faglig og i oppgavestrukturen.
+          </p>
+          <div className="row end">
+            <button onClick={onCancel}>Avbryt</button>
+            <button className="primary" onClick={() => onRun(wish, kind === 'retype' ? type : undefined)}>
+              Kjør i Copilot
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -98,10 +389,23 @@ function AddMenu({ label, onPick }: { label: string; onPick: (t: QuestionType) =
   )
 }
 
-function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
-  const { project, update, select, settings, toast } = useApp()
-  const [improve, setImprove] = useState<string | null>(null)
-  const [plan, setPlan] = useState<PromptPlan | null>(null)
+function TaskEditor({
+  task,
+  issues,
+  mode,
+  setMode,
+  onRevise,
+  onApprove
+}: {
+  task: Task
+  issues: LintIssue[]
+  mode: Mode
+  setMode: (m: Mode) => void
+  onRevise: () => void
+  onApprove: () => void
+}) {
+  const { project, update, select } = useApp()
+  const [showKey, setShowKey] = useState(true)
   const idx = project.tasks.findIndex((t) => t.id === task.id)
   const review = project.review?.items.find((r) => r.taskId === task.id)
 
@@ -133,9 +437,50 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
     })
 
   const general = useMemo(() => issues.filter((i) => !i.partId), [issues])
+  const hasNotes = !!review && (review.severity !== 'ok' || !!review.academic || !!review.structural || review.issues.length > 0 || !!review.changes)
+
+  const modeSwitch = (
+    <div className="segmented" role="group" aria-label="Visning">
+      <button className={mode === 'les' ? 'on' : ''} onClick={() => setMode('les')}>
+        Les
+      </button>
+      <button className={mode === 'rediger' ? 'on' : ''} onClick={() => setMode('rediger')}>
+        Rediger
+      </button>
+    </div>
+  )
+
+  if (mode === 'les') {
+    return (
+      <div className="page narrow">
+        <div className="row toolbar">
+          {modeSwitch}
+          <label className="inline">
+            <input type="checkbox" checked={showKey} onChange={(e) => setShowKey(e.target.checked)} /> Vis fasit og poeng
+          </label>
+          <span className="grow" />
+          <button onClick={onApprove}>Faglig godkjenning</button>
+          <button onClick={onRevise}>Revider med Copilot</button>
+        </div>
+        {(review?.approval || hasNotes) && (
+          <div className="review-box">
+            <div className="row">
+              <strong>Copilot</strong>
+              {review && review.severity !== 'ok' && <span className={`tag ${review.severity}`}>{severityLabel(review.severity)}</span>}
+              <ApprovalTag item={review} task={task} />
+            </div>
+            {review && <ReviewNotesView item={review} />}
+          </div>
+        )}
+        {issues.length > 0 && <Issues issues={issues} />}
+        <TaskPreview task={task} number={idx + 1} showKey={showKey} />
+      </div>
+    )
+  }
 
   return (
     <div className="page narrow">
+      <div className="row toolbar">{modeSwitch}</div>
       <div className="task-head">
         <GrowText className="task-title" value={task.title} placeholder="Tittel (f.eks. «Tema - Underemne 4»)" onChange={(v) => patchTask((t) => void (t.title = v))} />
         <label className="topic-field">
@@ -166,7 +511,7 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
         >
           Lag kopi
         </button>
-        <button onClick={() => setImprove('')}>Forbedre med Copilot</button>
+        <button onClick={onRevise}>Revider med Copilot</button>
         <button
           className="danger"
           onClick={() => {
@@ -179,20 +524,13 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
         </button>
       </div>
 
-      {review && (review.issues.length > 0 || review.suggestions.length > 0) && (
-        <div className={`review-note ${review.severity}`}>
-          <strong>Kvalitetskontroll ({review.severity}):</strong>
-          <ul>
-            {review.issues.map((x, i) => (
-              <li key={i}>{x}</li>
-            ))}
-            {review.suggestions.map((x, i) => (
-              <li key={'s' + i} className="suggestion">
-                Forslag: {x}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {review && hasNotes && (
+        <details className="review-box" open={review.severity === 'alvorlig'}>
+          <summary>
+            <strong>Merknader fra Copilot</strong> <span className={`tag ${review.severity}`}>{severityLabel(review.severity)}</span> <ApprovalTag item={review} task={task} />
+          </summary>
+          <ReviewNotesView item={review} />
+        </details>
       )}
       {general.length > 0 && <Issues issues={general} />}
 
@@ -251,59 +589,6 @@ function TaskEditor({ task, issues }: { task: Task; issues: LintIssue[] }) {
       <p className="muted small">
         Én oppgave er én seksjon i WISEflow. Bruk flere deler for sammensatte oppgaver, f.eks. en passasje øverst og deloppgaver a, b, c under.
       </p>
-
-      {improve !== null && !plan && (
-        <div className="modal-back">
-          <div className="modal">
-            <header>
-              <h2>Forbedre med Copilot</h2>
-              <button className="close" onClick={() => setImprove(null)}>
-                ×
-              </button>
-            </header>
-            <div className="modal-body">
-              <label>
-                Hva vil du ha forbedret? (valgfritt)
-                <textarea
-                  rows={4}
-                  autoFocus
-                  value={improve}
-                  onChange={(e) => setImprove(e.target.value)}
-                  placeholder="F.eks. bedre gale alternativer, gjør den vanskeligere, gjør om til klassifisering, skriv en grundigere sensorveiledning …"
-                />
-              </label>
-              <div className="row end">
-                <button onClick={() => setImprove(null)}>Avbryt</button>
-                <button className="primary" onClick={() => setPlan(buildImprovePlan(project, settings, task, improve))}>
-                  Kjør i Copilot
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-      {plan && (
-        <CopilotDialog
-          title="Forbedre med Copilot"
-          plan={plan}
-          expect="oppgaver"
-          onReply={(json) => {
-            const { tasks, warnings } = aiTasksToTasks(json)
-            const t = tasks[0]
-            if (!t) return { ok: false, message: 'Fant ingen oppgave i svaret.', warnings }
-            update((d) => {
-              const i = d.tasks.findIndex((x) => x.id === task.id)
-              if (i >= 0) d.tasks[i] = { ...t, id: task.id, topic: t.topic || task.topic }
-            })
-            toast('Oppgaven er byttet ut med Copilots forbedrede versjon. Angre (Ctrl+Z) for å gå tilbake.')
-            return { ok: true, message: 'Oppgaven er oppdatert. Bruk Angre om du vil tilbake til den gamle.', warnings }
-          }}
-          onClose={() => {
-            setPlan(null)
-            setImprove(null)
-          }}
-        />
-      )}
     </div>
   )
 }

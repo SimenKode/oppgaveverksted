@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { useApp } from '../state'
 import type { Task } from '@shared/model'
 import { buildReviewPlan, type PromptPlan } from '@shared/ai/prompts'
-import { reviewFromJson } from '@shared/ai/review'
+import { mergeReviewItems, reviewFromJson } from '@shared/ai/review'
+import { ApprovalTag, ReviewNotesView, severityLabel } from '../components/ReviewNotes'
 import { lintProject } from '@shared/lint'
 import { CopilotDialog } from '../components/CopilotDialog'
 
@@ -37,7 +38,7 @@ export function ReviewView() {
       const ri = d.review?.items.find((x) => x.taskId === taskId)
       if (ri) {
         ri.revised = undefined
-        ri.suggestions = [...ri.suggestions, '(Copilots forslag er tatt i bruk.)']
+        ri.suggestions = [...ri.suggestions, 'Copilots forbedrede versjon er tatt i bruk.']
       }
     })
     toast('Copilots versjon er tatt i bruk. Angre (Ctrl+Z) for å gå tilbake.')
@@ -135,7 +136,7 @@ export function ReviewView() {
             {r.items.map((it, k) => (
               <div key={k} className={`review-item ${it.severity}`}>
                 <div className="row">
-                  <span className={`tag ${it.severity}`}>{it.severity}</span>
+                  <span className={`tag ${it.severity}`}>{severityLabel(it.severity)}</span>
                   <strong className="grow">
                     {it.taskNumber}. {it.title}
                   </strong>
@@ -155,20 +156,11 @@ export function ReviewView() {
                     </button>
                   )}
                 </div>
-                {it.issues.length > 0 && (
-                  <ul>
-                    {it.issues.map((x, i) => (
-                      <li key={i}>{x}</li>
-                    ))}
-                  </ul>
-                )}
-                {it.suggestions.length > 0 && (
-                  <ul className="suggestions">
-                    {it.suggestions.map((x, i) => (
-                      <li key={i}>{x}</li>
-                    ))}
-                  </ul>
-                )}
+                {(() => {
+                  const t = project.tasks.find((x) => x.id === it.taskId)
+                  return t ? <ApprovalTag item={it} task={t} /> : null
+                })()}
+                <ReviewNotesView item={it} />
               </div>
             ))}
           </div>
@@ -194,11 +186,11 @@ export function ReviewView() {
               if (i >= 0) it.taskNumber = i + 1
             }
             update((d) => {
-              if (plan.batch === 0 || !d.review) d.review = review
+              // Feedback on other tasks, and approvals, are kept
+              const items = mergeReviewItems(d.review?.items ?? [], review.items)
+              if (plan.batch === 0 || !d.review) d.review = { ...review, items }
               else {
-                const ids = new Set(review.items.map((i) => i.taskId))
-                d.review.items = [...d.review.items.filter((i) => !ids.has(i.taskId)), ...review.items]
-                d.review.items.sort((a, b) => a.taskNumber - b.taskNumber)
+                d.review.items = items
                 if (review.summary) d.review.summary = `${d.review.summary}\n\nGruppe ${plan.batch + 1}: ${review.summary}`.trim()
                 d.review.createdAt = review.createdAt
               }
