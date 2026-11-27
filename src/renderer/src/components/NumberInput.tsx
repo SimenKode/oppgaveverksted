@@ -20,7 +20,8 @@ export function NumberInput({
   const [text, setText] = useState(show(value))
   useEffect(() => {
     const parsed = parseFloat(text.replace(',', '.'))
-    if (parsed !== value) setText(show(value))
+    const outside = (min !== undefined && parsed < min) || (max !== undefined && parsed > max)
+    if (parsed !== value && !outside) setText(show(value))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value])
   return (
@@ -30,13 +31,21 @@ export function NumberInput({
       value={text}
       onChange={(e) => {
         setText(e.target.value)
-        let v = parseFloat(e.target.value.replace(',', '.'))
+        const v = parseFloat(e.target.value.replace(',', '.'))
         if (!Number.isFinite(v)) return
-        if (min !== undefined) v = Math.max(min, v)
-        if (max !== undefined) v = Math.min(max, v)
+        // Only pass values inside the range while typing; the field is
+        // corrected when the lecturer leaves it (typing 40000 passes 4 first).
+        if ((min !== undefined && v < min) || (max !== undefined && v > max)) return
         onChange(v)
       }}
-      onBlur={() => setText(show(value))}
+      onBlur={() => {
+        const v = parseFloat(text.replace(',', '.'))
+        if (Number.isFinite(v)) {
+          const c = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v))
+          if (c !== value) onChange(c)
+          setText(show(c))
+        } else setText(show(value))
+      }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault()

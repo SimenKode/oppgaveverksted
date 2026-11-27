@@ -9,35 +9,35 @@ spørsmålene (`questions`) og funksjonene (`features`, f.eks. passasje) i seksj
 Programmet lager nye referanser (UUID) ved hver eksport, så en import lager nye
 seksjoner og rører aldri eksisterende.
 
-### Bekreftet mot en ekte eksport fra WISEflow
+### Bekreftet mot ekte eksporter fra WISEflow
 
-Feltene under er sammenlignet med en JSON-eksport fra WISEflow (27.11.2026):
+Feltene under er sammenlignet med to JSON-eksporter fra WISEflow (27.11.2026):
 
 | Type | Learnosity-type |
 | --- | --- |
 | Flervalg (Blokk-UI) | `mcq` med `ui_style.type: "block"` |
 | Essay | `longtextV2` |
+| Matematisk essay | `formulaessayV2`, med `is_math`, `formulaEditor` og symbolgrupper (`algebra`, `greek`) |
+| Kjemisk essay | `chemistryessayV2`, symbolgrupper `chemistry` og `qwerty` |
 | Klassifisering | `classification` |
 | Merkelappbilde, dra og slipp | `imageclozeassociationV2` |
+| Merkelappbilde, kandidaten skriver | `imageclozetext` (punkter i `response_positions`) |
 | Fyll ut tekst | `clozetext` |
+| Fyll ut tekst med rullgardin | `clozedropdown` (valg per felt i `possible_responses`) |
+| Tegning | `drawing`, med `image.source` og farger som `rgba(...)` i `line_color` |
+| Filopplastning | `fileupload`, med `allow_pdf/jpg/gif/png` og `max_files` |
+| Passasje | feature `sharedpassage`, med `heading` og `content` |
+| Kommentar for forfattere | `instructor_stimulus` |
+| Vurderingsveiledning | `stimulus_review` (brukes aldri av programmet) |
 | Matchliste (bare import) | `association` → klassifisering |
 | Sorteringsliste (bare import) | `sortlist` → klassifisering |
 
-### Ikke prøvd ennå: må testes med import i WISEflow
-
-Bygget etter Learnosity sitt skjema. Lag gjerne én oppgave av hver type i WISEflow,
-fyll ut «Kommentar for forfattere», eksporter, og sammenlign.
+### Ikke prøvd ennå
 
 | Hva | Antakelse |
 | --- | --- |
-| Matematisk essay | `formulaessayV2`, symbolgrupper `basic` og `greek` |
-| Kjemisk essay | `chemistryessayV2` |
-| Tegning | `drawing`, med `image.source`, `line_width`, `line_color` |
-| Filopplastning | `fileupload`, med `max_files` |
-| Merkelappbilde, rullgardin | `imageclozedropdown` |
-| Passasje | feature `sharedpassage`, med `heading` og `content` |
-| Kommentar for forfattere | `instructor_stimulus` på spørsmålet. Fasiten legges i tillegg i seksjonens `note`. |
-| Ordgrense | `max_length` (ord) og `show_word_limit` |
+| Merkelappbilde med rullgardin | `imageclozedropdown` |
+| Import av hele fila i WISEflow | Feltene er like eksportene, men selve importen er ikke prøvd. |
 | Bilder | Lagres som `data:`-URL i fila. Om WISEflow ikke godtar det, må bildene lastes opp på nytt etter import. |
 | `metadata.created_by` | Utelates, med mindre WISEflow-bruker-ID er satt i Innstillinger |
 

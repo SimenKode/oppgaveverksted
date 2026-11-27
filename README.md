@@ -4,8 +4,9 @@ Skrivebordsprogram for Windows 11 som hjelper faglærere å lage oppgaver og qui
 **WISEflow** og **Canvas**, med **Copilot** som KI-hjelper.
 
 - Legg inn emnet (lenke til emnesiden eller PDF) og pensum (lenker og filer).
-- Beskriv oppgavene du vil ha: typer, antall, poeng, nivå, antall gale alternativer og
-  hvor gode de skal være.
+- Beskriv oppgavene du vil ha: enten antall oppgaver og totalpoeng (Copilot lager en
+  variert prøve, også sammensatte oppgaver med deloppgaver), eller nøyaktig antall per
+  type. Velg nivå, antall gale alternativer og hvor gode de skal være.
 - Programmet lager meldingen du limer inn i Copilot, og henter oppgavene fra svaret.
 - Rediger alle oppgavene i programmet.
 - **Kontroller kvaliteten**: Copilot leser gjennom settet som en kritisk fagfelle og
@@ -54,8 +55,8 @@ Typene følger forfattermanualen for WISEflow:
 | Matematisk essay | Matematisk essay | Essay |
 | Kjemisk essay | Kjemisk essay | Essay |
 | Klassifisering | Klassifisering | Koble sammen |
-| Fyll inn tekst | Fyll ut tekst | Fyll inn flere felt |
-| Merkelappbilde | Merkelappbilde med dra og slipp / rullgardin | Flere nedtrekksmenyer |
+| Fyll inn tekst (skriv eller rullgardin) | Fyll ut tekst / med drop-down | Fyll inn flere felt / flere nedtrekksmenyer |
+| Merkelappbilde (dra, rullgardin eller skriv) | Merkelappbilde | Flere nedtrekksmenyer / fyll inn flere felt |
 | Tegning | Tegning | Filopplasting |
 | Filopplasting | Filopplastning | Filopplasting |
 | Passasje | Passasje | Tekst uten spørsmål |
@@ -70,7 +71,7 @@ Du kan også åpne en JSON-eksport fra WISEflow og redigere oppgavene. Matchlist
 sorteringsliste blir gjort om til klassifisering, slik manualen anbefaler. Typer
 programmet ikke kan redigere, blir med uendret tilbake til WISEflow.
 
-Se [docs/formater.md](docs/formater.md) for detaljene, og hva som ennå ikke er prøvd i
+Se [docs/copilot-erfaringer.md](docs/copilot-erfaringer.md) for erfaringer fra første kjøring, og [docs/formater.md](docs/formater.md) for detaljene, og hva som ennå ikke er prøvd i
 WISEflow og Canvas.
 
 ## Status

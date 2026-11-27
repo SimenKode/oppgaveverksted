@@ -4,6 +4,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { spawn } from 'node:child_process'
 import { extractFile, SUPPORTED_EXTENSIONS } from './extract'
 import { fetchUrl } from './fetch'
 import { defaultSettings, normalizeSettings, type Settings } from '../shared/settings'
@@ -28,7 +29,10 @@ function createWindow(): void {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: true
+      spellcheck: true,
+      // The window watches the clipboard for Copilot's reply while it sits
+      // behind Copilot; Chromium would otherwise slow its timers to once a minute.
+      backgroundThrottling: false
     }
   })
   win.webContents.session.setSpellCheckerLanguages(['nb', 'nn', 'en-US'].filter((l) => win!.webContents.session.availableSpellCheckerLanguages.includes(l)))
@@ -152,7 +156,19 @@ function registerIpc(): void {
     const u = String(uri || '').trim()
     // Only Copilot's own URI scheme, Microsoft web addresses or the lecturer's own https address
     if (!/^(ms-copilot:|https:\/\/)/i.test(u)) throw new Error('Adressen til Copilot må begynne med ms-copilot: eller https://')
-    await shell.openExternal(u)
+    try {
+      await shell.openExternal(u)
+    } catch (err) {
+      // Some Windows builds refuse ms-copilot: ("Access is denied"). Start the
+      // Copilot app through its app id instead, as the Start menu does.
+      if (process.platform !== 'win32' || !u.toLowerCase().startsWith('ms-copilot:')) throw err
+      await new Promise<void>((resolve, reject) => {
+        const p = spawn('explorer.exe', ['shell:AppsFolder\\Microsoft.Copilot_8wekyb3d8bbwe!App'], { detached: true, stdio: 'ignore' })
+        p.on('error', reject)
+        p.unref()
+        resolve()
+      })
+    }
   })
   ipcMain.handle('shell:show', (_e, path: string) => shell.showItemInFolder(path))
   ipcMain.handle('shell:external', async (_e, url: string) => {

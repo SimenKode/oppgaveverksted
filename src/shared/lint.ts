@@ -3,7 +3,7 @@
 // and the rules from the author manual (n+5 options, essay weighting).
 
 import type { Order, Part, Project, Task } from './model'
-import { AUTO_SCORED, clozeBlanks, correctCount, labelPool, TYPE_LABELS } from './model'
+import { AUTO_SCORED, clozeSlots, correctCount, labelPool, TYPE_LABELS } from './model'
 import { htmlToText } from './html'
 
 export interface LintIssue {
@@ -59,9 +59,11 @@ function lintPart(t: Task, p: Part, order: Order, out: LintIssue[]): void {
       break
     }
     case 'cloze': {
-      const blanks = clozeBlanks(p.text)
-      if (!blanks.length) add('feil', 'Fyll inn tekst: teksten har ingen felt. Skriv svaret i doble hakeparenteser, f.eks. [[vann]].')
-      if (blanks.some((b) => !b)) add('feil', 'Fyll inn tekst: et felt har ikke noe svar.')
+      const slots = clozeSlots(p.text)
+      if (!slots.length) add('feil', 'Fyll inn tekst: teksten har ingen felt. Skriv svaret i doble hakeparenteser, f.eks. [[vann]].')
+      if (slots.some((b) => !b.answer)) add('feil', 'Fyll inn tekst: et felt har ikke noe svar.')
+      if (p.variant === 'dropdown' && slots.some((b) => b.choices.length < 2))
+        add('advarsel', 'Fyll inn tekst: hver rullgardin bør ha minst to gale valg, f.eks. [[riktig|galt|galt]].')
       break
     }
     case 'imagelabel': {

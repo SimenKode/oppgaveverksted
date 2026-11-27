@@ -24,7 +24,7 @@ import type {
   RawPart,
   Task
 } from '../model'
-import { clozeBlanks, clozeTemplate, labelPool, mcqStimulus, uid } from '../model'
+import { clozeBlanks, clozeSlots, clozeTemplate, labelPool, mcqStimulus, uid } from '../model'
 import { htmlToText, snippet, toHtml } from '../html'
 import { scoringFor } from '../scoring'
 
@@ -39,13 +39,30 @@ const WIDGET_NAMES: Record<string, string> = {
   classification: 'Klassifisering',
   imageclozeassociationV2: 'Merkelappbilde med dra og slipp',
   imageclozedropdown: 'Merkelappbilde med rullgardin',
+  imageclozetext: 'Merkelappbilde',
   clozetext: 'Fyll ut tekst',
+  clozedropdown: 'Fyll ut tekst med drop-down',
   drawing: 'Tegning',
   fileupload: 'Filopplastning',
   sharedpassage: 'Passasje'
 }
 
 const ESSAY_FORMATTING = ['bold', 'italic', 'underline', '|', 'unorderedList', 'orderedList', 'charactermap']
+// As WISEflow writes them for math and chemistry essays (confirmed by an export)
+const FORMULA_FORMATTING = ['bold', 'italic', 'underline', '|', 'indentIncrease', 'indentDecrease', '|', 'formulaEditor', '|', 'undo', 'redo']
+
+/** "#1565c0" → "rgba(21, 101, 192, 1)", the form WISEflow uses for drawing colours */
+export function hexToRgba(hex: string): string {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim())
+  if (!m) return hex
+  return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, 1)`
+}
+
+export function rgbaToHex(c: string): string {
+  const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(c)
+  if (!m) return c
+  return '#' + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('')
+}
 
 export interface WiseflowExportOptions {
   /** WISEflow user id for metadata.created_by (optional) */
@@ -104,23 +121,30 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
     case 'mathessay':
     case 'chemessay': {
       const type = p.type === 'essay' ? 'longtextV2' : p.type === 'mathessay' ? 'formulaessayV2' : 'chemistryessayV2'
+      const formula = p.type !== 'essay'
       const data: Json = {
         type,
         stimulus: toHtml(p.stimulus),
         submit_over_limit: true,
-        character_map: true,
-        formatting_options: ESSAY_FORMATTING,
         validation: { max_score: p.points }
+      }
+      if (formula) {
+        data.is_math = true
+        data.formatting_options = FORMULA_FORMATTING
+        data.ui_style = { default_mode: 'math', fontsize: '' }
+        // Manual: "Algebra" and "Greske bokstaver"; chemistry as WISEflow sets it up
+        data.symbols = p.type === 'mathessay' ? ['algebra', 'greek'] : ['chemistry', 'qwerty']
+      } else {
+        data.character_map = true
+        data.formatting_options = ESSAY_FORMATTING
       }
       if (p.maxWords > 0) {
         data.max_length = p.maxWords
         data.show_word_limit = 'always'
-      } else {
-        data.max_length = 10000
+      } else if (!formula) {
         data.show_word_limit = 'off'
       }
-      data.show_word_count = p.showWordCount
-      if (p.type === 'mathessay') data.symbols = ['basic', 'greek']
+      if (p.showWordCount || !formula) data.show_word_count = p.showWordCount
       return { type, widgetType: 'response', data: extras(p, data) }
     }
     case 'classification': {
@@ -156,6 +180,21 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
         height: `${round2(c.h)}%`,
         aria_label: ''
       }))
+      if (p.variant === 'text') {
+        const data: Json = {
+          type: 'imageclozetext',
+          stimulus: toHtml(p.stimulus),
+          image: imageSrc(p.image),
+          response_positions: p.containers.map((c) => ({ x: round2(c.x), y: round2(c.y) })),
+          response_container: { pointer: 'left' },
+          aria_labels: p.containers.map(() => ''),
+          validation: validation(
+            p,
+            p.containers.map((c) => c.answer.trim())
+          )
+        }
+        return { type: 'imageclozetext', widgetType: 'response', data: extras(p, data) }
+      }
       if (p.variant === 'drag') {
         const data: Json = {
           type: 'imageclozeassociationV2',
@@ -185,6 +224,22 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
       return { type: 'imageclozedropdown', widgetType: 'response', data: extras(p, data) }
     }
     case 'cloze': {
+      if (p.variant === 'dropdown') {
+        const slots = clozeSlots(p.text)
+        const data: Json = {
+          type: 'clozedropdown',
+          stimulus: toHtml(p.stimulus),
+          template: toHtml(clozeTemplate(p.text)),
+          possible_responses: slots.map((s) => uniq([s.answer, ...s.choices])),
+          response_container: { pointer: 'left' },
+          shuffle_options: true,
+          validation: validation(
+            p,
+            slots.map((s) => s.answer)
+          )
+        }
+        return { type: 'clozedropdown', widgetType: 'response', data: extras(p, data) }
+      }
       const data: Json = {
         type: 'clozetext',
         stimulus: toHtml(p.stimulus),
@@ -198,17 +253,21 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
       const data: Json = {
         type: 'drawing',
         stimulus: toHtml(p.stimulus),
-        line_width: p.lineWidth,
-        line_color: p.lineColors,
+        line_color: p.lineColors.map(hexToRgba),
         validation: { max_score: p.points }
       }
-      if (p.image) data.image = { source: p.image.src, width: p.image.width, height: p.image.height, alt: p.image.alt }
+      if (p.lineWidth !== 5) data.line_width = p.lineWidth
+      if (p.image) data.image = { source: p.image.src, alt: p.image.alt, width: p.image.width, height: p.image.height }
       return { type: 'drawing', widgetType: 'response', data: extras(p, data) }
     }
     case 'fileupload': {
       const data: Json = {
         type: 'fileupload',
         stimulus: toHtml(p.stimulus),
+        allow_pdf: true,
+        allow_jpg: true,
+        allow_gif: true,
+        allow_png: true,
         max_files: p.maxFiles,
         validation: { max_score: p.points }
       }
@@ -245,7 +304,7 @@ export function taskToItem(t: Task, opts: WiseflowExportOptions = {}): Json {
   for (const p of t.parts) {
     const reference = opts.keepReferences && isUuid(p.id) ? p.id : uid()
     const l = partToLearnosity(p)
-    widgets.push({ reference })
+    widgets.push({ reference, widget_type: l.widgetType })
     const name = WIDGET_NAMES[l.type] ?? (p.type === 'raw' ? ((p.widget as Json).metadata as Json | undefined)?.name : undefined) ?? l.type
     const w = { type: l.type, widget_type: l.widgetType, reference, data: l.data, metadata: { name } }
     if (l.widgetType === 'feature') features.push(w)
@@ -460,6 +519,53 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
       }
       return part
     }
+    case 'imageclozetext': {
+      const value = validValue(d).map(str)
+      const containers = arr<Json>(d.response_positions).map((c, i) => ({
+        id: uid(),
+        x: num(c.x),
+        y: num(c.y),
+        w: 18,
+        h: 8,
+        answer: value[i] ?? '',
+        choices: []
+      }))
+      const part: ImageLabelPart = {
+        ...base,
+        type: 'imagelabel',
+        variant: 'text',
+        points: scoreOf(d),
+        image: imageFrom(d),
+        imageDescription: '',
+        containers,
+        distractors: [],
+        shuffle: false
+      }
+      return part
+    }
+    case 'clozedropdown': {
+      const value = validValue(d).map(str)
+      const choices = arr(d.possible_responses).map((c) => arr(c).map(str))
+      let i = 0
+      const template = str(d.template)
+        .replace(/<span[^>]*display:\s*none[^>]*>[\s\S]*?<\/span>/gi, '')
+        .replace(/\{\{response\}\}/g, () => {
+          const k = i++
+          const answer = value[k] && value[k] !== 'null' ? value[k] : ''
+          const wrong = (choices[k] ?? []).filter((c) => c !== answer)
+          return `[[${[answer, ...wrong].join('|')}]]`
+        })
+      const part: ClozePart = {
+        ...base,
+        type: 'cloze',
+        variant: 'dropdown',
+        points: scoreOf(d),
+        text: htmlToText(template),
+        caseSensitive: false
+      }
+      if (value.some((v) => !v || v === 'null')) warnings.push(`«${title}»: rullgardinen mangler riktig svar i ett eller flere felt.`)
+      return part
+    }
     case 'imageclozedropdown': {
       const value = validValue(d).map(str)
       const choices = arr(d.possible_responses).map((c) => arr(c).map(str))
@@ -494,6 +600,7 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
       const part: ClozePart = {
         ...base,
         type: 'cloze',
+        variant: 'text',
         points: scoreOf(d),
         text: htmlToText(template),
         caseSensitive: d.case_sensitive === true
@@ -508,7 +615,7 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
         image: imageFrom(d),
         imageDescription: '',
         lineWidth: num(d.line_width, 5),
-        lineColors: arr(d.line_color).map(str).length ? arr(d.line_color).map(str) : ['#1565c0']
+        lineColors: arr(d.line_color).length ? arr(d.line_color).map(str).map(rgbaToHex) : ['#1565c0']
       }
       return part
     }

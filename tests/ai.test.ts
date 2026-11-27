@@ -148,3 +148,25 @@ describe('prompts', () => {
     expect(review.items[0].revised?.parts[0].type).toBe('essay')
   })
 })
+
+describe('guards against reading our own prompt as a reply', () => {
+  test('the prompt itself is refused', () => {
+    const plan = buildGenerationPlan(emptyProject(), defaultSettings())
+    expect(() => parseReply(plan.messages.at(-1)!.text)).toThrow(/meldingen til Copilot/)
+  })
+  test('the bare template is refused', () => {
+    const plan = buildGenerationPlan(emptyProject(), defaultSettings())
+    const json = plan.messages.at(-1)!.text.split('```json\n')[1].split('\n```')[0]
+    expect(() => parseReply(json)).toThrow(/malen/)
+  })
+})
+
+test('review groups use the quiz numbering both ways', () => {
+  const p = fixtureProject()
+  const group = p.tasks.slice(5, 7)
+  const msg = buildReviewPlan(p, { ...defaultSettings(), maxMessageChars: 100000 }, group).messages.at(-1)!.text
+  expect(msg).toContain('"nr": 6')
+  expect(msg).toContain('Du kontrollerer 2 av prøvens 8 oppgaver')
+  const { review } = reviewFromJson({ oppgaver: [{ nr: 7, alvorlighet: 'mindre', problemer: ['x'] }] }, group, p.tasks)
+  expect(review.items[0].taskId).toBe(p.tasks[6].id)
+})

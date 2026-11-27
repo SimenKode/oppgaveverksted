@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PromptPlan } from '@shared/ai/prompts'
-import { looksLikeReply, parseReply, type ReplyKind } from '@shared/ai/parse'
+import { isOwnPrompt, looksLikeReply, parseReply, type ReplyKind } from '@shared/ai/parse'
 import { copilotUri } from '@shared/settings'
 import { useApp } from '../state'
+import { errorText } from '../errors'
 
 export interface ReplyOutcome {
   ok: boolean
@@ -66,26 +67,33 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
   useEffect(() => {
     if (!watching || outcome?.ok) return
     let stop = false
-    const tick = async () => {
+    const check = async () => {
       if (stop) return
       try {
         const text = await window.api.readClipboard()
         if (text && text !== lastClip.current) {
           lastClip.current = text
-          const isOwn = own.current.has(text) || text.trimStart().startsWith('# Oppgaveverksted') || text.startsWith('Dette er del ')
+          const isOwn = own.current.has(text) || isOwnPrompt(text)
           if (!isOwn && looksLikeReply(text)) accept(text, false)
         }
       } catch {
         /* clipboard busy; try again */
       }
+    }
+    const tick = async () => {
+      await check()
       if (!stop) setTimeout(tick, 1200)
     }
+    // Also look the moment the lecturer comes back to the window
+    const onFocus = () => void check()
+    window.addEventListener('focus', onFocus)
     void window.api.readClipboard().then((t) => {
       lastClip.current = t
       setTimeout(tick, 1200)
     })
     return () => {
       stop = true
+      window.removeEventListener('focus', onFocus)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watching, outcome?.ok, plan])
@@ -100,7 +108,7 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
     try {
       await window.api.openCopilot(copilotUri(settings))
     } catch (e) {
-      setError(`Fikk ikke åpnet Copilot: ${(e as Error).message}. Åpne Copilot selv, eller endre adressen under Innstillinger.`)
+      setError(`Fikk ikke åpnet Copilot (${errorText(e)}). Åpne Copilot selv fra oppgavelinjen, eller velg en annen måte under Innstillinger.`)
     }
   }
 
@@ -160,7 +168,7 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
                       {plan.attachments.map((a) => (
                         <li key={a.id}>
                           {a.label}{' '}
-                          <button className="link" onClick={() => window.api.showInFolder(a.location)}>
+                          <button className="link" onClick={() => window.api.showInFolder(a.file ?? a.location)}>
                             Vis i mappe
                           </button>
                         </li>
@@ -193,7 +201,8 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
                   </div>
                 </li>
                 <li>
-                  Når Copilot er ferdig: klikk <strong>Kopier</strong>-knappen under svaret.{' '}
+                  Når Copilot er ferdig: klikk <strong>Kopier</strong>-knappen under hele svaret (ikonet med to ark, til venstre for tommelen), ikke ikonet øverst i
+                  kodeblokken.{' '}
                   {watching ? (
                     <span className="watching">
                       <span className="pulse" /> Programmet følger med på utklippstavlen og henter svaret selv.

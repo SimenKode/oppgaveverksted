@@ -46,6 +46,7 @@ export function ImageLabelEditor({ part, patch }: { part: ImageLabelPart; patch:
           <select value={part.variant} onChange={(e) => patch((p) => void (p.variant = e.target.value as ImageLabelPart['variant']))}>
             <option value="drag">Dra og slipp</option>
             <option value="dropdown">Rullgardin</option>
+            <option value="text">Kandidaten skriver svaret</option>
           </select>
         </label>
         {part.variant === 'drag' && (

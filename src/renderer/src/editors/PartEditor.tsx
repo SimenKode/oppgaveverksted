@@ -10,7 +10,7 @@ import type {
   Part,
   PassagePart
 } from '@shared/model'
-import { AUTO_SCORED, clozeBlanks, correctCount, TYPE_LABELS, uid } from '@shared/model'
+import { AUTO_SCORED, clozeSlots, correctCount, TYPE_LABELS, uid } from '@shared/model'
 import { describeScoring, scoringFor } from '@shared/scoring'
 import { RichText } from '../components/RichText'
 import { NumberInput } from '../components/NumberInput'
@@ -299,20 +299,38 @@ function ClassificationPreview({ part }: { part: ClassificationPart }) {
 }
 
 function ClozeEditor({ part, patch }: { part: ClozePart; patch: Patch<ClozePart> }) {
-  const blanks = clozeBlanks(part.text)
+  const slots = clozeSlots(part.text)
+  const dropdown = part.variant === 'dropdown'
   return (
     <div className="field">
+      <label className="inline">
+        Kandidaten
+        <select value={part.variant} onChange={(e) => patch((p) => void (p.variant = e.target.value as ClozePart['variant']))}>
+          <option value="text">skriver svaret</option>
+          <option value="dropdown">velger fra rullgardin</option>
+        </select>
+      </label>
       <div className="field-label">
-        Tekst med felt <span className="muted small">Skriv svaret i doble hakeparenteser: «Vann koker ved [[100]] °C.»</span>
+        Tekst med felt{' '}
+        <span className="muted small">
+          {dropdown
+            ? 'Skriv riktig svar først, så de gale valgene, skilt med |: «Vann koker ved [[100|50|150]] °C.»'
+            : 'Skriv svaret i doble hakeparenteser: «Vann koker ved [[100]] °C.»'}
+        </span>
       </div>
       <textarea rows={5} value={part.text} onChange={(e) => patch((p) => void (p.text = e.target.value))} />
       <div className="muted small">
-        {blanks.length} felt: {blanks.map((b, i) => `${i + 1}) ${b || '(tomt)'}`).join('  ')}
+        {slots.length} felt:{' '}
+        {slots
+          .map((s, i) => `${i + 1}) ${s.answer || '(tomt)'}${dropdown ? ` (gale: ${s.choices.join(', ') || 'ingen'})` : ''}`)
+          .join('  ')}
       </div>
-      <label className="inline">
-        <input type="checkbox" checked={part.caseSensitive} onChange={(e) => patch((p) => void (p.caseSensitive = e.target.checked))} /> Skill mellom store og små
-        bokstaver
-      </label>
+      {!dropdown && (
+        <label className="inline">
+          <input type="checkbox" checked={part.caseSensitive} onChange={(e) => patch((p) => void (p.caseSensitive = e.target.checked))} /> Skill mellom store og
+          små bokstaver
+        </label>
+      )}
     </div>
   )
 }
@@ -412,6 +430,8 @@ function PassageEditor({ part, patch }: { part: PassagePart; patch: Patch<Passag
 }
 
 export function typeLabel(p: Part): string {
-  if (p.type === 'imagelabel') return `${TYPE_LABELS.imagelabel} (${p.variant === 'drag' ? 'dra og slipp' : 'rullgardin'})`
+  if (p.type === 'imagelabel')
+    return `${TYPE_LABELS.imagelabel} (${p.variant === 'drag' ? 'dra og slipp' : p.variant === 'dropdown' ? 'rullgardin' : 'skriv svaret'})`
+  if (p.type === 'cloze' && p.variant === 'dropdown') return `${TYPE_LABELS.cloze} (rullgardin)`
   return TYPE_LABELS[p.type]
 }

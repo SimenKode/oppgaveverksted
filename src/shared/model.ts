@@ -126,7 +126,8 @@ export interface LabelContainer {
 
 export interface ImageLabelPart extends PartBase {
   type: 'imagelabel'
-  variant: 'drag' | 'dropdown'
+  /** drag = dra og slipp, dropdown = rullgardin, text = kandidaten skriver svaret */
+  variant: 'drag' | 'dropdown' | 'text'
   image: ImageRef | null
   /** What the image should show, when it does not exist yet (from Copilot) */
   imageDescription: string
@@ -138,7 +139,12 @@ export interface ImageLabelPart extends PartBase {
 
 export interface ClozePart extends PartBase {
   type: 'cloze'
-  /** Text where each blank is written [[answer]] */
+  /** text = kandidaten skriver, dropdown = rullgardin i teksten */
+  variant: 'text' | 'dropdown'
+  /**
+   * Text where each blank is written [[answer]]. For the drop-down variant the
+   * wrong choices follow the answer: [[right|wrong 1|wrong 2]].
+   */
   text: string
   caseSensitive: boolean
 }
@@ -205,6 +211,8 @@ export interface Source {
   error?: string
   /** Include in prompts */
   include: boolean
+  /** Local copy of a linked document (PDF etc.), so it can be attached in Copilot */
+  file?: string
   /**
    * 'text': the extracted text is pasted into the prompt.
    * 'attach': the lecturer attaches the file in Copilot; the prompt only names it.
@@ -221,9 +229,26 @@ export interface TypeOrder {
   points: number
 }
 
+export interface FreeOrder {
+  /** Tasks the finished quiz should have in total */
+  taskCount: number
+  /** Points the finished quiz should give in total */
+  totalPoints: number
+  /** Types Copilot may choose between */
+  allowedTypes: QuestionType[]
+  /** How many of the tasks should be composite (passage + parts a, b, c) */
+  compositeCount: number
+}
+
 export interface Order {
+  /**
+   * 'types': exact number of each type with fixed points.
+   * 'free': total tasks and points; Copilot chooses a varied mix.
+   */
+  mode: 'types' | 'free'
   /** How many of each type */
   types: TypeOrder[]
+  free: FreeOrder
   levels: BloomLevel[]
   difficulty: Difficulty
   language: 'bokmål' | 'nynorsk' | 'engelsk'
@@ -271,6 +296,13 @@ export interface Project {
 }
 
 export const emptyOrder = (): Order => ({
+  mode: 'types',
+  free: {
+    taskCount: 15,
+    totalPoints: 25,
+    allowedTypes: ['mcq', 'classification', 'cloze', 'essay', 'mathessay', 'drawing', 'passage'],
+    compositeCount: 3
+  },
   types: [
     { type: 'mcq', count: 5, points: 1 },
     { type: 'classification', count: 1, points: 1 },
@@ -353,7 +385,7 @@ export function newPart(type: QuestionType, points?: number): Part {
         shuffle: true
       }
     case 'cloze':
-      return { ...base, type, points: points ?? 1, text: '', caseSensitive: false }
+      return { ...base, type, points: points ?? 1, variant: 'text', text: '', caseSensitive: false }
     case 'drawing':
       return {
         ...base,
@@ -385,9 +417,17 @@ export function projectPoints(p: Project): number {
   return p.tasks.reduce((s, t) => s + taskPoints(t), 0)
 }
 
-/** Parse "[[answer]]" blanks out of cloze text */
+/** Each blank in cloze text: the answer, and the wrong choices after "|" */
+export function clozeSlots(text: string): { answer: string; choices: string[] }[] {
+  return [...text.matchAll(/\[\[(.+?)\]\]/g)].map((m) => {
+    const [answer, ...rest] = m[1].split('|').map((x) => x.trim())
+    return { answer: answer ?? '', choices: rest.filter(Boolean) }
+  })
+}
+
+/** The answers of the blanks in cloze text */
 export function clozeBlanks(text: string): string[] {
-  return [...text.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1].trim())
+  return clozeSlots(text).map((s) => s.answer)
 }
 
 /** Cloze text with blanks replaced, e.g. by "{{response}}" */

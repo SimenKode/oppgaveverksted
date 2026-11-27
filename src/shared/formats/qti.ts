@@ -17,7 +17,7 @@ import type {
   Project,
   Task
 } from '../model'
-import { TYPE_LABELS, clozeBlanks, labelPool, mcqStimulus } from '../model'
+import { TYPE_LABELS, labelPool, mcqStimulus, clozeSlots } from '../model'
 import { escapeHtml, looksLikeHtml, toHtml } from '../html'
 import { decodeDataUrl } from './dataurl'
 
@@ -229,20 +229,27 @@ function blanksQuestion(
 }
 
 function buildCloze(p: ClozePart, ctx: Ctx): Built {
-  const answers = clozeBlanks(p.text)
+  const slots = clozeSlots(p.text)
   let i = 0
   const text = p.text.replace(/\[\[(.+?)\]\]/g, () => `[blank${++i}]`)
   const html = [toHtml(p.stimulus), toHtml(text)].filter(Boolean).join('\n')
+  const dropdown = p.variant === 'dropdown'
   return blanksQuestion(
-    'fill_in_multiple_blanks_question',
+    dropdown ? 'multiple_dropdowns_question' : 'fill_in_multiple_blanks_question',
     p.points,
     ctx.html(html),
-    answers.map((a, k) => ({ name: `blank${k + 1}`, choices: [a], answer: a })),
+    slots.map((s, k) => ({
+      name: `blank${k + 1}`,
+      choices: dropdown ? sortNb([...new Set([s.answer, ...s.choices])]) : [s.answer],
+      answer: s.answer
+    })),
     ctx
   )
 }
 
-const sortNb = (a: string[]): string[] => [...a].sort((x, y) => x.localeCompare(y, 'nb'))
+function sortNb(a: string[]): string[] {
+  return [...a].sort((x, y) => x.localeCompare(y, 'nb'))
+}
 
 function buildImageLabel(p: ImageLabelPart, ctx: Ctx): Built {
   const pool = sortNb(labelPool(p))
@@ -251,10 +258,14 @@ function buildImageLabel(p: ImageLabelPart, ctx: Ctx): Built {
   const blanks = p.containers.map((c, i) => {
     const answer = c.answer.trim()
     const choices =
-      p.variant === 'drag' ? pool : sortNb([...new Set([answer, ...c.choices.map((x) => x.trim())].filter(Boolean))])
+      p.variant === 'text'
+        ? [answer]
+        : p.variant === 'drag'
+          ? pool
+          : sortNb([...new Set([answer, ...c.choices.map((x) => x.trim())].filter(Boolean))])
     return { name: `boks${i + 1}`, choices, answer }
   })
-  return blanksQuestion('multiple_dropdowns_question', p.points, ctx.html(html), blanks, ctx)
+  return blanksQuestion(p.variant === 'text' ? 'fill_in_multiple_blanks_question' : 'multiple_dropdowns_question', p.points, ctx.html(html), blanks, ctx)
 }
 
 function buildPart(p: Part, ctx: Ctx): Built {

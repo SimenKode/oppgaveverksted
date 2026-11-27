@@ -3,7 +3,7 @@
 // lecturer copies back. Long source material is split into several messages.
 
 import type { Order, Project, QuestionType, Source, Task, TypeOrder } from '../model'
-import { TYPE_LABELS } from '../model'
+import { TYPE_LABELS, projectPoints, taskPoints } from '../model'
 import type { Settings } from '../settings'
 import { AI_TYPE_NAMES, taskToAi } from './schema'
 import { MARKER_KEY } from './parse'
@@ -121,8 +121,13 @@ export function expandOrder(order: Order): TypeOrder[] {
   return order.types.flatMap((t) => Array.from({ length: Math.max(0, t.count) }, () => ({ ...t, count: 1 })))
 }
 
+/** Tasks ordered in total (both modes) */
+export function orderedTaskCount(order: Order): number {
+  return order.mode === 'free' ? Math.max(0, order.free.taskCount) : expandOrder(order).length
+}
+
 export function roundCount(order: Order, settings: Settings): number {
-  return Math.max(1, Math.ceil(expandOrder(order).length / settings.perRound))
+  return Math.max(1, Math.ceil(orderedTaskCount(order) / settings.perRound))
 }
 
 function groupSlots(slots: TypeOrder[]): TypeOrder[] {
@@ -134,6 +139,22 @@ function groupSlots(slots: TypeOrder[]): TypeOrder[] {
   }
   return out
 }
+
+/**
+ * Principles from the owner's WISEflow author manual. They go into every
+ * order so Copilot writes tasks the way the manual asks for them.
+ */
+const MANUAL_PRINCIPLES = [
+  'Kandidaten skal ikke kunne svare vilkårlig eller krysse av for alle alternativer og få uttelling for det.',
+  'Ingen oppgaver skal være tvetydige: én faglig forsvarlig tolkning, ett sett riktige svar.',
+  'Oppgavene skal være selvrettende i størst mulig grad. Bruk skriveoppgaver der resonnement, drøfting eller beregning er poenget.',
+  'Skriveoppgaver (essay, matematisk essay) skal gi høyere poengsum enn lukkede oppgaver (flervalg, klassifisering, fyll inn), fordi de krever mer tenking og tid.',
+  'Klassifisering erstatter matchliste, sorteringsliste og «fyll ut med dra og slipp». Bruk rader og kolonner når innholdet er en tabell (f.eks. tiltak × risiko).',
+  'Sammensatte oppgaver: en passasje øverst med felles informasjon (case, situasjonsbeskrivelse, data, formler), og deloppgaver a, b, c under. Passasjen gir ikke poeng.',
+  'Når en graf, et diagram, et snitt eller en skisse kan løses ved å tegne, er tegneoppgave riktig type. Beregninger skrives som matematisk essay, gjerne sammen med en tegneoppgave.',
+  '«fasit» er sensorveiledningen: et løsningsforslag med veiledende tekst om hvordan kandidaten oppnår ulike poengsummer. Den er for sensor og vises ikke for kandidaten under prøven.',
+  'Lukkede oppgaver (flervalg, klassifisering, fyll inn, merkelappbilde) rettes automatisk med delvis treff og laveste poengsum 0; flervalg med flere riktige svar får minuspoeng for gale valg. Ikke finn på egne poengregler for dem i «fasit»: begrunn svaret i stedet.'
+]
 
 const TYPE_RULES: Record<Exclude<QuestionType, 'raw'>, (o: Order) => string[]> = {
   mcq: (o) => [
@@ -151,14 +172,14 @@ const TYPE_RULES: Record<Exclude<QuestionType, 'raw'>, (o: Order) => string[]> =
     'Gi hvert alternativ en kort «begrunnelse»: hvorfor det er riktig, eller hvilken misforståelse det fanger.'
   ],
   essay: (o) => [
-    `Åpne spørsmål der kandidaten må forklare, drøfte eller begrunne. Ordgrense: ${o.essayMaxWords} ord (feltet «maks_ord»).`,
-    'Spørsmålet må kunne besvares godt innenfor ordgrensen.',
+    `Åpne spørsmål der kandidaten må forklare, drøfte, vurdere eller begrunne. Ordgrense: ${o.essayMaxWords} ord (feltet «maks_ord»); større oppgaver kan få høyere grense.`,
+    'Spørsmålet må kunne besvares godt innenfor ordgrensen, og skal si tydelig hva svaret skal inneholde (f.eks. «nevn tre … og begrunn …»).',
     '«fasit» skal være et løsningsforslag med vurderingskriterier: hva som gir full, delvis og ingen uttelling.'
   ],
   mathessay: () => [
     'Beregningsoppgave der alle tall og formler kandidaten trenger, står i oppgaveteksten eller i en passasje.',
     '«fasit» skal vise hele utregningen med mellomregninger og svar med enhet, og hvordan delpoeng gis.',
-    'Skriv formler som vanlig tekst (f.eks. F = m * a, x^2, sqrt(x)).'
+    'Skriv formler som vanlig tekst (f.eks. Q = A * v, x^2, sqrt(x)).'
   ],
   chemessay: () => [
     'Oppgave med kjemiske formler eller reaksjonsligninger. All nødvendig informasjon skal stå i oppgaveteksten.',
@@ -167,27 +188,27 @@ const TYPE_RULES: Record<Exclude<QuestionType, 'raw'>, (o: Order) => string[]> =
   classification: () => [
     'Kandidaten drar elementer til riktig kolonne (og eventuelt rad). Bruk 2–4 kolonner, og rader bare når en tabell er naturlig.',
     '4–10 elementer. Hvert element hører hjemme på nøyaktig ett sted, og plasseringen skal være faglig entydig.',
-    'Ta med 1–3 «feil_elementer» som ikke hører hjemme noe sted, når det gir en bedre oppgave.',
+    'Ta med 1–3 «feil_elementer» som ikke hører hjemme noe sted, når det gir en bedre oppgave. De blir liggende igjen uplassert i WISEflow; skriv da i oppgaveteksten at ikke alle elementene skal plasseres.',
     'Elementene skal være korte (et begrep, en formel eller en kort påstand).'
   ],
   cloze: () => [
-    'En tekst med tomme felt der kandidaten skriver inn svaret. Skriv hvert felt som [[svar]] direkte i «tekst».',
-    'Svarene skal være entydige og korte (ett ord, et tall eller en kort term), slik at automatisk retting fungerer. Unngå felt der synonymer også er riktige.',
-    'Oppgi tall uten enhet i feltet, og skriv enheten etter feltet i teksten.'
+    'En tekst med felt kandidaten fyller ut. Skriv hvert felt som [[svar]] direkte i «tekst».',
+    'Variant «skriv» (standard): svarene skal være entydige og korte (ett ord, et tall eller en kort term), slik at automatisk retting fungerer. Unngå felt der synonymer også er riktige. Oppgi tall uten enhet i feltet, og skriv enheten etter feltet.',
+    'Variant «rullgardin» (sett "variant": "rullgardin"): skriv riktig svar først og 2–4 troverdige gale valg etter, skilt med |, f.eks. [[grunnvann|overvann|sigevann]]. Bruk den når fagbegrepene har nære synonymer eller skrivemåten varierer.'
   ],
   imagelabel: () => [
     'Kandidaten plasserer merkelapper på et bilde. Programmet kan ikke lage bilder: beskriv i «bildebeskrivelse» nøyaktig hva bildet skal vise, slik at faglæreren kan tegne eller finne det.',
     'For hver merkelapp: «svar» (teksten) og «plassering» (hvor på bildet boksen skal stå).',
-    'Variant «dra»: ta med 1–3 «feil_merkelapper». Variant «rullgardin»: gi hver boks 3–5 «valg».'
+    'Variant «dra»: ta med 1–3 «feil_merkelapper». Variant «rullgardin»: gi hver boks 3–5 «valg». Variant «skriv»: kandidaten skriver svaret selv.'
   ],
   drawing: () => [
-    'Kandidaten tegner eller skisserer (f.eks. graf, kraftdiagram, deformasjon). Beskriv eventuelt bakgrunnsbilde i «bildebeskrivelse».',
+    'Kandidaten tegner eller skisserer (f.eks. graf, snitt, prinsippskisse, plassering på kart). Beskriv eventuelt bakgrunnsbilde i «bildebeskrivelse».',
     '«fasit» skal beskrive en riktig tegning og hva som gir uttelling.'
   ],
   fileupload: () => ['Kandidaten laster opp en fil. Si tydelig i oppgaveteksten hva fila skal inneholde og hvilket format.'],
   passage: () => [
     'Passasje er en felles informasjonstekst øverst i en sammensatt oppgave (a, b, c …). Den gir ikke poeng.',
-    'Bruk den som første del i «deler», etterfulgt av deloppgavene.'
+    'Bruk den som første del i «deler», etterfulgt av deloppgavene. Gi deloppgavene ulike typer når det passer (f.eks. flervalg + essay + tegning).'
   ]
 }
 
@@ -200,7 +221,7 @@ const EXAMPLES: Record<Exclude<QuestionType, 'raw'>, Record<string, unknown>> = 
       { tekst: '…', riktig: true, begrunnelse: '…' },
       { tekst: '…', riktig: false, begrunnelse: '…' }
     ],
-    fasit: 'Riktig: … fordi … (pensum kap. …)'
+    fasit: 'Riktig: … fordi … (kilde, kap. …)'
   },
   essay: { type: 'essay', oppgavetekst: 'Forklar …', poeng: 2, maks_ord: 150, fasit: 'Løsningsforslag: … Full uttelling: … Delvis: … Ingen: …' },
   mathessay: { type: 'matematisk_essay', oppgavetekst: 'Beregn …', poeng: 2, maks_ord: 0, fasit: 'Utregning: … Svar: … Delpoeng: …' },
@@ -234,13 +255,16 @@ const EXAMPLES: Record<Exclude<QuestionType, 'raw'>, Record<string, unknown>> = 
   passage: { type: 'passasje', overskrift: 'Oppgaveinformasjon', innhold: 'Felles informasjon for deloppgavene …' }
 }
 
-function schemaExample(types: QuestionType[]): string {
+function schemaExample(types: QuestionType[], composite: boolean): string {
   const wanted = [...new Set(types)].filter((t): t is Exclude<QuestionType, 'raw'> => t !== 'raw')
-  const tasks = wanted
+  const tasks: Record<string, unknown>[] = wanted
     .filter((t) => t !== 'passage')
-    .map((t) => ({ tittel: 'Kort, beskrivende tittel', tema: 'Tema i emnet', deler: [EXAMPLES[t]] }))
-  if (wanted.includes('passage')) {
-    tasks.push({ tittel: 'Sammensatt oppgave', tema: '…', deler: [EXAMPLES.passage, EXAMPLES.essay] })
+    .map((t) => ({ tittel: 'Tema - Underemne', tema: 'Tema i emnet', deler: [EXAMPLES[t]] }))
+  if (composite || wanted.includes('passage')) {
+    const parts: unknown[] = [EXAMPLES.passage]
+    const sub = wanted.filter((t) => t !== 'passage').slice(0, 2)
+    for (const t of sub.length ? sub : (['essay'] as const)) parts.push(EXAMPLES[t])
+    tasks.push({ tittel: 'Tema - Case', tema: '…', deler: parts })
   }
   return JSON.stringify({ [MARKER_KEY]: 'oppgaver', oppgaver: tasks }, null, 2)
 }
@@ -250,21 +274,72 @@ function courseName(p: Project): string {
   return name ? `emnet ${name}` : 'emnet'
 }
 
-export function buildGenerationPlan(project: Project, settings: Settings, round = 0): PromptPlan {
-  const notes: string[] = []
+interface RoundSpec {
+  lines: string[]
+  types: QuestionType[]
+  composite: boolean
+  label: string
+}
+
+function typesRound(project: Project, settings: Settings, round: number): RoundSpec {
   const o = project.order
   const slots = expandOrder(o)
   const rounds = Math.max(1, Math.ceil(slots.length / settings.perRound))
   const r = Math.min(Math.max(0, round), rounds - 1)
   const mine = groupSlots(slots.slice(r * settings.perRound, (r + 1) * settings.perRound))
   const total = mine.reduce((n, t) => n + t.count, 0)
-  const types = mine.map((t) => t.type)
+  const lines = [`Lag ${total} oppgave${total === 1 ? '' : 'r'}${rounds > 1 ? ` (runde ${r + 1} av ${rounds})` : ''}:`]
+  for (const t of mine) lines.push(`- ${t.count} × ${TYPE_LABELS[t.type]}, ${fmt(t.points)} poeng hver`)
+  return { lines, types: mine.map((t) => t.type), composite: mine.some((t) => t.type === 'passage'), label: rounds > 1 ? `runde ${r + 1} av ${rounds}` : '' }
+}
+
+function freeRound(project: Project, settings: Settings): RoundSpec {
+  const f = project.order.free
+  const haveTasks = project.tasks.length
+  const havePoints = projectPoints(project)
+  const leftTasks = Math.max(1, f.taskCount - haveTasks)
+  const leftPoints = Math.max(0, f.totalPoints - havePoints)
+  const now = Math.min(settings.perRound, leftTasks)
+  const last = now >= leftTasks
+  const points = last ? leftPoints : Math.round(((leftPoints * now) / leftTasks) * 4) / 4
+  const haveComposite = project.tasks.filter((t) => t.parts.length > 1).length
+  const compositeLeft = Math.max(0, f.compositeCount - haveComposite)
+  const composite = Math.min(now, last ? compositeLeft : Math.round((compositeLeft * now) / leftTasks))
+  const types = f.allowedTypes.length ? f.allowedTypes : (['mcq', 'essay'] as QuestionType[])
+  const lines: string[] = []
+  lines.push(
+    `Prøven skal til slutt ha ca. ${f.taskCount} oppgaver og til sammen ${fmt(f.totalPoints)} poeng.` +
+      (haveTasks ? ` Den har nå ${haveTasks} oppgaver og ${fmt(havePoints)} poeng.` : '')
+  )
+  lines.push(
+    `Lag nå ${now} oppgave${now === 1 ? '' : 'r'} som til sammen gir ${last ? 'nøyaktig' : 'ca.'} ${fmt(points)} poeng` +
+      (last ? ', slik at prøven får riktig totalsum.' : '.')
+  )
+  lines.push(`Velg selv en variert blanding av disse typene: ${types.map((t) => TYPE_LABELS[t]).join(', ')}.`)
+  if (composite > 0)
+    lines.push(
+      `${composite} av oppgavene skal være større, sammensatte oppgaver: en passasje med et realistisk case eller felles data øverst, og 2–4 deloppgaver (a, b, c) av ulike typer. De sammensatte oppgavene skal gi flere poeng enn de enkle.`
+    )
+  lines.push('Fordel poengene etter hvor mye tid og tenking oppgaven krever. Bruk poeng i steg på 0,25. Enkle lukkede oppgaver gir typisk 0,5–1 poeng; skriveoppgaver og sammensatte oppgaver mer.')
+  lines.push('Dekk ulike deler av kildematerialet, og unngå at to oppgaver spør om det samme.')
+  return {
+    lines,
+    types: composite > 0 && !types.includes('passage') ? [...types, 'passage'] : types,
+    composite: composite > 0,
+    label: ''
+  }
+}
+
+export function buildGenerationPlan(project: Project, settings: Settings, round = 0): PromptPlan {
+  const notes: string[] = []
+  const o = project.order
+  const spec = o.mode === 'free' ? freeRound(project, settings) : typesRound(project, settings, round)
   const { blocks, attachments } = sourceBlocks(project, settings, notes)
   if (!blocks.length && !attachments.length) notes.push('Ingen kilder er tatt med. Legg til emnebeskrivelse og pensum for bedre oppgaver.')
 
   const head = [
     '# Oppgaveverksted: bestilling av oppgaver',
-    `Du er en erfaren faglærer og eksamensforfatter ved et norsk universitet. Du skal lage oppgaver til en digital prøve i ${courseName(project)}${project.semester ? ` (${project.semester})` : ''}. Oppgavene brukes i WISEflow og Canvas.`,
+    `Du er en erfaren faglærer og eksamensforfatter ved et norsk universitet. Du skal lage oppgaver til en digital prøve i ${courseName(project)}${project.semester ? ` (${project.semester})` : ''}. Prøven gjennomføres i WISEflow (FLOWmulti), og oppgavene kan også brukes i Canvas.`,
     'Tenk grundig gjennom faginnholdet før du svarer. Kontroller at hver fasit er faglig riktig ut fra kildematerialet, og at ingen gale alternativer også kan forsvares som riktige.',
     attachmentLines(attachments)
   ]
@@ -274,10 +349,7 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
   const existing = project.tasks.filter((t) => t.title.trim())
   const lines: string[] = []
   lines.push('## Bestilling')
-  lines.push(
-    `Lag ${total} oppgave${total === 1 ? '' : 'r'}${rounds > 1 ? ` (runde ${r + 1} av ${rounds})` : ''}:`
-  )
-  for (const t of mine) lines.push(`- ${t.count} × ${TYPE_LABELS[t.type]}, ${fmt(t.points)} poeng hver`)
+  lines.push(...spec.lines)
   lines.push('')
   lines.push(`Taksonominivå (Bloom): ${o.levels.join(', ') || 'blandet'}. Fordel oppgavene på disse nivåene.`)
   lines.push(`Vanskegrad: ${o.difficulty}.`)
@@ -288,29 +360,29 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
   if (existing.length) {
     lines.push('')
     lines.push('Disse oppgavene finnes allerede. Ikke lag oppgaver som overlapper med dem:')
-    for (const t of existing.slice(0, 80)) lines.push(`- ${t.title}`)
+    for (const t of existing.slice(0, 80)) lines.push(`- ${t.title} (${fmt(taskPoints(t))} p)`)
   }
 
   lines.push('')
-  lines.push('## Krav til alle oppgaver')
+  lines.push('## Prinsipper for gode oppgaver')
+  for (const p of MANUAL_PRINCIPLES) lines.push(`- ${p}`)
   lines.push(
     [
-      '- Hver oppgave skal måle et læringsutbytte fra emnebeskrivelsen og bygge på pensum. Ikke spør om detaljer som ikke står i kildene.',
-      '- Oppgaveteksten skal være entydig: én faglig forsvarlig tolkning og ett sett riktige svar.',
+      '- Hver oppgave skal måle et læringsutbytte fra emnebeskrivelsen og bygge på kildematerialet. Ikke spør om detaljer som ikke står i kildene.',
       '- Ingen hint i formuleringene (gjentatte ord fra spørsmålet, grammatiske signaler, det lengste alternativet er riktig o.l.).',
-      '- Skriv kort og presist, med det samme fagspråket som pensum bruker.',
-      '- Kandidaten skal ikke kunne få poeng ved å gjette eller krysse av for alt.',
-      '- «fasit» er for sensor og vises aldri for kandidaten: begrunn svaret og vis til pensum (kapittel eller side når det er mulig).'
+      '- Skriv kort og presist, med det samme fagspråket som kildene bruker. Bruk gjerne realistiske situasjoner fra yrket.',
+      '- Vis i «fasit» til kilden (dokument og kapittel eller side når det er mulig).',
+      '- Tittel: «Tema - Underemne», f.eks. «Grunnforurensning - Tiltaksplan».'
     ].join('\n')
   )
   lines.push('')
   lines.push('## Krav per oppgavetype')
-  for (const t of [...new Set(types)]) {
+  for (const t of [...new Set(spec.types)]) {
     if (t === 'raw') continue
     lines.push(`### ${TYPE_LABELS[t]} (type «${AI_TYPE_NAMES[t]}»)`)
     for (const rule of TYPE_RULES[t](o)) lines.push(`- ${rule}`)
   }
-  if (types.includes('mcq') && o.distractorQuality.trim()) {
+  if (spec.types.includes('mcq') && o.distractorQuality.trim()) {
     lines.push('')
     lines.push(`Om de gale alternativene: ${o.distractorQuality.trim()}`)
   }
@@ -321,10 +393,10 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
     'Svar med nøyaktig én kodeblokk merket json og ingen tekst før eller etter. ' +
       'JSON-en skal ha samme oppbygging som malen under. Feltet «' +
       MARKER_KEY +
-      '» skal stå med verdien «oppgaver». Hver oppgave har «tittel», «tema» og en liste «deler» (vanligvis én del). ' +
-      'Skriv vanlig tekst (ingen HTML eller Markdown) i alle felt. Bruk bare typene som er bestilt.'
+      '» skal stå med verdien «oppgaver». Hver oppgave har «tittel», «tema» og en liste «deler»: én del for vanlige oppgaver, passasje + deloppgaver for sammensatte. ' +
+      '«poeng» er et tall (bruk punktum som desimaltegn). Skriv vanlig tekst (ingen HTML eller Markdown) i alle felt. Bruk bare typene som er nevnt i bestillingen.'
   )
-  lines.push('```json\n' + schemaExample(types) + '\n```')
+  lines.push('```json\n' + schemaExample(spec.types, spec.composite) + '\n```')
 
   const messages = packMessages(head, blocks, lines.join('\n'), settings, 'en oppgavebestilling')
   return { messages, attachments, notes }
@@ -332,11 +404,12 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
 
 // ------------------------------------------------------------ quality check
 
-export function numberedTasksJson(tasks: Task[]): string {
+/** Tasks as JSON, numbered as in the quiz (all = the whole quiz, for numbering) */
+export function numberedTasksJson(tasks: Task[], all: Task[] = tasks): string {
   return JSON.stringify(
-    { oppgaver: tasks.map((t, i) => ({ nr: i + 1, ...taskToAi(t) })) },
+    { oppgaver: tasks.map((t, i) => ({ nr: all.indexOf(t) >= 0 ? all.indexOf(t) + 1 : i + 1, ...taskToAi(t) })) },
     null,
-    2
+    1
   )
 }
 
@@ -371,7 +444,21 @@ export function buildReviewPlan(project: Project, settings: Settings, tasks: Tas
       '7. Fasit og sensorveiledning: Er den god nok til at en annen sensor kan rette likt?'
     ].join('\n')
   )
-  lines.push('Vurder også settet som helhet: dekning av emnet, variasjon, overlapp mellom oppgaver og samlet arbeidsmengde.')
+  const part = tasks.length < project.tasks.length
+  lines.push(
+    part
+      ? `Du kontrollerer ${tasks.length} av prøvens ${project.tasks.length} oppgaver. Hele prøven gir ${fmt(projectPoints(project))} poeng; poengsummen for disse oppgavene alene er ikke prøvens totalsum.`
+      : `Prøven har ${project.tasks.length} oppgaver og gir ${fmt(projectPoints(project))} poeng til sammen.`
+  )
+  lines.push('Teksten «(n rette svar)» i flervalg legges til av programmet og vises for kandidaten.')
+  lines.push(
+    'Feltet «poenggivning» viser hvordan WISEflow retter delen automatisk. I klassifisering kan «feil_elementer» bli liggende uplassert; det er slik WISEflow fungerer og ikke en feil i seg selv.'
+  )
+  lines.push(
+    part
+      ? 'Vurder også disse oppgavene samlet: variasjon og overlapp.'
+      : 'Vurder også settet som helhet: dekning av emnet, variasjon, overlapp mellom oppgaver og samlet arbeidsmengde.'
+  )
   lines.push('')
   lines.push('## Svarformat')
   lines.push(
@@ -406,7 +493,7 @@ export function buildReviewPlan(project: Project, settings: Settings, tasks: Tas
   lines.push('')
   lines.push(`## Oppgavesettet (${tasks.length} oppgaver)`)
   lines.push('Feltet «fasit» er sensorens fasit og vises ikke for kandidaten.')
-  lines.push('```json\n' + numberedTasksJson(tasks) + '\n```')
+  lines.push('```json\n' + numberedTasksJson(tasks, project.tasks) + '\n```')
 
   const messages = packMessages(head, blocks, lines.join('\n'), settings, 'en kvalitetskontroll')
   // The task list itself may exceed one message; warn rather than split JSON.

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useApp } from '../state'
 import type { BloomLevel, Difficulty, Order, QuestionType } from '@shared/model'
 import { CREATABLE_TYPES, TYPE_LABELS } from '@shared/model'
-import { buildGenerationPlan, expandOrder, roundCount } from '@shared/ai/prompts'
+import { buildGenerationPlan, orderedTaskCount, roundCount } from '@shared/ai/prompts'
 import { aiTasksToTasks } from '@shared/ai/schema'
 import { CopilotDialog } from '../components/CopilotDialog'
 import { NumberInput } from '../components/NumberInput'
@@ -23,8 +23,8 @@ export function OrderView() {
   const o = project.order
   const [round, setRound] = useState<number | null>(null)
   const set = (f: (o: Order) => void) => update((d) => f(d.order))
-  const total = expandOrder(o).length
-  const points = o.types.reduce((s, t) => s + t.count * t.points, 0)
+  const total = orderedTaskCount(o)
+  const points = o.mode === 'free' ? o.free.totalPoints : o.types.reduce((s, t) => s + t.count * t.points, 0)
   const rounds = roundCount(o, settings)
   // Build the plan once per round (not on every render, which would reset the dialog)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -36,6 +36,71 @@ export function OrderView() {
       <h1>Bestilling</h1>
       <p className="lead">Beskriv oppgavene du vil ha. Programmet lager en melding du limer inn i Copilot, og henter oppgavene fra svaret.</p>
 
+      <section className="card">
+        <h2>Hvordan vil du bestille?</h2>
+        <label className="inline">
+          <input type="radio" checked={o.mode === 'free'} onChange={() => set((oo) => void (oo.mode = 'free'))} />
+          <span>
+            <strong>Fri fordeling:</strong> du oppgir antall oppgaver og totalpoeng, og Copilot lager en variert prøve med typene du tillater.
+          </span>
+        </label>
+        <label className="inline">
+          <input type="radio" checked={o.mode === 'types'} onChange={() => set((oo) => void (oo.mode = 'types'))} />
+          <span>
+            <strong>Bestemt antall per type:</strong> du bestemmer nøyaktig hvor mange av hver type, og poeng for hver.
+          </span>
+        </label>
+      </section>
+
+      {o.mode === 'free' && (
+        <section className="card">
+          <h2>Fri fordeling</h2>
+          <div className="row">
+            <label className="inline">
+              Antall oppgaver
+              <NumberInput value={o.free.taskCount} min={1} step={1} onChange={(v) => set((oo) => void (oo.free.taskCount = v))} />
+            </label>
+            <label className="inline">
+              Totalpoeng
+              <NumberInput value={o.free.totalPoints} min={1} step={1} onChange={(v) => set((oo) => void (oo.free.totalPoints = v))} />
+            </label>
+            <label className="inline">
+              Hvorav sammensatte oppgaver (passasje + a, b, c)
+              <NumberInput value={o.free.compositeCount} min={0} step={1} onChange={(v) => set((oo) => void (oo.free.compositeCount = v))} />
+            </label>
+          </div>
+          <div className="field-label">Typer Copilot kan bruke</div>
+          <div className="chips">
+            {CREATABLE_TYPES.filter((t) => t !== 'passage').map((t) => (
+              <label key={t} className={`chip ${o.free.allowedTypes.includes(t) ? 'on' : ''}`} title={TYPE_HINTS[t]}>
+                <input
+                  type="checkbox"
+                  checked={o.free.allowedTypes.includes(t)}
+                  onChange={(e) =>
+                    set((oo) => {
+                      oo.free.allowedTypes = e.target.checked ? [...oo.free.allowedTypes, t] : oo.free.allowedTypes.filter((x) => x !== t)
+                    })
+                  }
+                />
+                {TYPE_LABELS[t]}
+              </label>
+            ))}
+          </div>
+          <p>
+            <strong>
+              Ca. {total} oppgaver, {fmt(points)} poeng.
+            </strong>{' '}
+            {project.tasks.length > 0 && (
+              <span className="muted">
+                Quizen har allerede {project.tasks.length} oppgaver; Copilot lager bare det som mangler.
+              </span>
+            )}{' '}
+            {rounds > 1 && <span className="muted">Copilot lager dem i runder à {settings.perRound}, så svarene ikke blir for lange.</span>}
+          </p>
+        </section>
+      )}
+
+      {o.mode === 'types' && (
       <section className="card">
         <h2>Oppgavetyper</h2>
         <table className="types">
@@ -101,6 +166,7 @@ export function OrderView() {
           {rounds > 1 && <span className="muted">Copilot lager dem i {rounds} runder à {settings.perRound}, så svarene ikke blir for lange.</span>}
         </p>
       </section>
+      )}
 
       <section className="card grid2">
         <div>
@@ -203,7 +269,7 @@ export function OrderView() {
 
       {round !== null && plan && (
         <CopilotDialog
-          title={rounds > 1 ? `Lag oppgaver med Copilot (runde ${round + 1} av ${rounds})` : 'Lag oppgaver med Copilot'}
+          title={rounds > 1 ? `Lag oppgaver med Copilot (runde ${round + 1}${o.mode === 'types' ? ` av ${rounds}` : ''})` : 'Lag oppgaver med Copilot'}
           plan={plan}
           expect="oppgaver"
           onReply={(json) => {
@@ -222,7 +288,11 @@ export function OrderView() {
             setRound(null)
             setView('oppgaver')
           }}
-          next={round + 1 < rounds ? { label: `Neste runde (${round + 2} av ${rounds})`, run: () => setRound(round + 1) } : undefined}
+          next={
+            (o.mode === 'free' ? project.tasks.length < o.free.taskCount : round + 1 < rounds)
+              ? { label: o.mode === 'free' ? 'Neste runde' : `Neste runde (${round + 2} av ${rounds})`, run: () => setRound(round + 1) }
+              : undefined
+          }
         />
       )}
     </div>

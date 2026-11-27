@@ -11,8 +11,9 @@ import type {
   QuestionType,
   Task
 } from '../model'
-import { clozeBlanks, newPart, uid } from '../model'
+import { clozeBlanks, mcqStimulus, newPart, uid } from '../model'
 import { htmlToText, toHtml } from '../html'
+import { describeScoring } from '../scoring'
 
 export const AI_TYPE_NAMES: Record<Exclude<QuestionType, 'raw'>, string> = {
   mcq: 'flervalg',
@@ -110,6 +111,12 @@ export function aiPartToPart(o: J, warnings: string[], where: string): Part | nu
       if (!part.options.some((x) => x.correct)) warnings.push(`${where}: flervalg uten riktig svar.`)
       const ann = pick(o, 'oppgi_antall_riktige', 'announce_correct_count')
       if (ann !== undefined) part.announceCorrectCount = b(ann)
+      // "(2 rette svar)" in the text: the program adds it itself, so take it out
+      const note = /\s*\(\s*\d+\s+rett(?:e)?\s+svar\s*\)\s*/i
+      if (note.test(htmlToText(part.stimulus))) {
+        part.stimulus = toHtml(htmlToText(part.stimulus).replace(note, ' ').trim())
+        part.announceCorrectCount = true
+      }
       break
     }
     case 'essay':
@@ -126,6 +133,7 @@ export function aiPartToPart(o: J, warnings: string[], where: string): Part | nu
     }
     case 'cloze': {
       part.text = s(pick(o, 'tekst', 'text', 'mal', 'template'))
+      part.variant = /rull|drop/i.test(s(pick(o, 'variant'))) || /\[\[[^\]]*\|/.test(part.text) ? 'dropdown' : 'text'
       if (!clozeBlanks(part.text).length) warnings.push(`${where}: fyll-inn-tekst uten [[svar]]-felt.`)
       part.caseSensitive = b(pick(o, 'skill_store_små', 'case_sensitive'))
       break
@@ -192,7 +200,8 @@ function fillClassification(part: ClassificationPart, o: J, warnings: string[], 
 }
 
 function fillImageLabel(part: ImageLabelPart, o: J): void {
-  part.variant = /rull|drop/i.test(s(pick(o, 'variant'))) ? 'dropdown' : 'drag'
+  const v = s(pick(o, 'variant'))
+  part.variant = /rull|drop/i.test(v) ? 'dropdown' : /skriv|text|tekst/i.test(v) ? 'text' : 'drag'
   part.imageDescription = s(pick(o, 'bildebeskrivelse', 'image_description'))
   const labels = a(pick(o, 'merkelapper', 'labels', 'bokser'))
   part.containers = labels.map((x, i) => {
@@ -253,7 +262,8 @@ export function partToAi(p: Part): J | null {
   if (p.type === 'raw') return null
   const o: J = { type: AI_TYPE_NAMES[p.type] }
   if (p.type !== 'passage') {
-    o.oppgavetekst = clean(p.stimulus)
+    // Show the text as the candidate sees it, with "(n rette svar)" when the program adds it
+    o.oppgavetekst = clean(p.type === 'mcq' ? mcqStimulus(p as McqPart) : p.stimulus)
     o.poeng = p.points
   }
   switch (p.type) {
@@ -289,10 +299,11 @@ export function partToAi(p: Part): J | null {
       break
     }
     case 'cloze':
+      if (p.variant === 'dropdown') o.variant = 'rullgardin'
       o.tekst = p.text
       break
     case 'imagelabel':
-      o.variant = p.variant === 'drag' ? 'dra' : 'rullgardin'
+      o.variant = p.variant === 'drag' ? 'dra' : p.variant === 'dropdown' ? 'rullgardin' : 'skriv'
       o.bildebeskrivelse = p.imageDescription || (p.image ? '(bilde finnes)' : '')
       o.merkelapper = p.containers.map((c) => ({ svar: c.answer, ...(p.variant === 'dropdown' ? { valg: c.choices } : {}) }))
       if (p.variant === 'drag') o.feil_merkelapper = p.distractors
@@ -309,6 +320,7 @@ export function partToAi(p: Part): J | null {
       break
   }
   o.fasit = clean(p.answerKey)
+  if (p.type !== 'passage') o.poenggivning = describeScoring(p)
   return o
 }
 

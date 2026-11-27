@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../state'
 import type { Source, SourceRole } from '@shared/model'
 import { uid } from '@shared/model'
+import { errorText } from '../errors'
 
 function fileName(p: string): string {
   return p.split(/[\\/]/).pop() || p
@@ -58,8 +59,12 @@ function SourceList({ role, title, help }: { role: SourceRole; title: string; he
         patch(src.id, (s) => {
           s.text = page.text
           s.status = 'ready'
+          s.file = page.file
           if (!s.label || s.label === s.location) s.label = page.title || s.location
+          if (page.file && page.text.length > 60000 && s.mode === 'text') s.mode = 'attach'
         })
+        if (page.file && page.text.length > 60000)
+          toast(`«${page.title}» er stor (${page.text.length.toLocaleString('nb-NO')} tegn). Den er lastet ned og satt til å legges ved i Copilot.`)
       } else {
         const text = await window.api.readSourceFile(src.location)
         patch(src.id, (s) => {
@@ -70,7 +75,7 @@ function SourceList({ role, title, help }: { role: SourceRole; title: string; he
         if (text.length > 60000) toast(`«${src.label}» er stor (${text.length.toLocaleString('nb-NO')} tegn). Den er satt til å legges ved i Copilot.`)
       }
     } catch (e) {
-      const msg = String((e as Error).message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+      const msg = errorText(e)
       patch(src.id, (s) => {
         s.status = 'error'
         s.error = msg
@@ -141,16 +146,16 @@ function SourceRow({ s, onRead, patch }: { s: Source; onRead: () => void; patch:
           value={s.mode}
           onChange={(e) => patch((x) => void (x.mode = e.target.value as Source['mode']))}
           title="Hvordan Copilot får innholdet"
-          disabled={s.kind === 'url' && s.mode === 'text'}
+          disabled={s.kind === 'url' && !s.file}
         >
           <option value="text">Teksten limes inn</option>
-          {s.kind === 'file' && <option value="attach">Jeg legger ved fila i Copilot</option>}
+          {(s.kind === 'file' || s.file) && <option value="attach">Jeg legger ved fila i Copilot</option>}
         </select>
         <button onClick={() => setOpen(!open)}>{open ? 'Skjul tekst' : 'Vis tekst'}</button>
         <button onClick={onRead} disabled={s.status === 'reading'}>
           Les på nytt
         </button>
-        {s.kind === 'file' && <button onClick={() => window.api.showInFolder(s.location)}>Vis i mappe</button>}
+        {(s.kind === 'file' || s.file) && <button onClick={() => window.api.showInFolder(s.file ?? s.location)}>Vis i mappe</button>}
         <button className="danger" onClick={() => update((d) => void (d.sources = d.sources.filter((x) => x.id !== s.id)))}>
           Fjern
         </button>

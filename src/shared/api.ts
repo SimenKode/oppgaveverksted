@@ -11,6 +11,8 @@ export interface FetchedPage {
   title: string
   text: string
   url: string
+  /** Local copy, when the link was a document (PDF, Word, PowerPoint) */
+  file?: string
 }
 
 export interface PickedImage {

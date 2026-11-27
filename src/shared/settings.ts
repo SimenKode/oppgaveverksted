@@ -13,6 +13,8 @@ export interface Settings {
   maxSourceChars: number
   /** How many tasks Copilot is asked for in one round */
   perRound: number
+  /** Tasks per quality-check message (Copilot fails on very long answers) */
+  reviewBatch: number
   /** Send pensum along with the quality check */
   sourcesInReview: boolean
   /** Watch the clipboard for Copilot's reply while a prompt is open */
@@ -26,9 +28,11 @@ export interface Settings {
 export const defaultSettings = (): Settings => ({
   copilotTarget: 'app',
   copilotCustom: '',
-  maxMessageChars: 12000,
+  // The Copilot app on Windows accepted a 46 000-character message (tested 27.11.2026)
+  maxMessageChars: 40000,
   maxSourceChars: 60000,
   perRound: 10,
+  reviewBatch: 5,
   sourcesInReview: true,
   watchClipboard: true,
   wiseflowUserId: null,
@@ -60,7 +64,8 @@ export function normalizeSettings(raw: unknown): Settings {
     ...r,
     maxMessageChars: clampInt(r.maxMessageChars, 2000, 200000, d.maxMessageChars),
     maxSourceChars: clampInt(r.maxSourceChars, 0, 2000000, d.maxSourceChars),
-    perRound: clampInt(r.perRound, 1, 50, d.perRound)
+    perRound: clampInt(r.perRound, 1, 50, d.perRound),
+    reviewBatch: clampInt(r.reviewBatch, 1, 50, d.reviewBatch)
   }
 }
 

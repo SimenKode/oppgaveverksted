@@ -20,7 +20,7 @@ import {
   WidthType
 } from 'docx'
 import type { ClassificationPart, ImageLabelPart, ImageRef, McqPart, Part, Project, Task } from '../model'
-import { TYPE_LABELS, clozeBlanks, labelPool, mcqStimulus, projectPoints, taskPoints } from '../model'
+import { TYPE_LABELS, clozeSlots, labelPool, mcqStimulus, projectPoints, taskPoints } from '../model'
 import { decodeEntities, htmlToText, toHtml } from '../html'
 import { describeScoring, fmt } from '../scoring'
 import { decodeDataUrl, imageSize } from './dataurl'
@@ -252,7 +252,9 @@ function imageLabelBlocks(p: ImageLabelPart, withAnswers: boolean): Block[] {
   const out: Block[] = [...htmlToBlocks(p.stimulus), ...refImage(p.image)]
   if (!p.image && p.imageDescription.trim()) out.push(labelled('Bilde (mangler):', p.imageDescription.trim()))
   const sorted = (a: string[]) => [...a].sort((x, y) => x.localeCompare(y, 'nb'))
-  if (p.variant === 'drag') {
+  if (p.variant === 'text') {
+    p.containers.forEach((c, i) => out.push(para(`Boks ${i + 1}: ${withAnswers ? c.answer : '______'}`)))
+  } else if (p.variant === 'drag') {
     out.push(labelled('Merkelapper:', sorted(labelPool(p)).join(' · ')))
     p.containers.forEach((c, i) => out.push(para(`Boks ${i + 1}: ${withAnswers ? c.answer : '______'}`)))
   } else {
@@ -288,11 +290,15 @@ function partBlocks(p: Part, withAnswers: boolean): Block[] {
     case 'classification':
       return classificationBlocks(p, withAnswers)
     case 'cloze': {
-      const answers = clozeBlanks(p.text)
+      const slots = clozeSlots(p.text)
       let i = 0
       const text = p.text.replace(/\[\[(.+?)\]\]/g, () => {
-        const a = answers[i++] ?? ''
-        return withAnswers ? `______ [${a}]` : '______'
+        const s = slots[i++] ?? { answer: '', choices: [] }
+        if (p.variant === 'dropdown') {
+          const all = [...new Set([s.answer, ...s.choices])].sort((x, y) => x.localeCompare(y, 'nb'))
+          return `[${all.map((c) => (withAnswers && c === s.answer ? `${c} ✓` : c)).join(' / ')}]`
+        }
+        return withAnswers ? `______ [${s.answer}]` : '______'
       })
       return [...htmlToBlocks(p.stimulus), ...htmlToBlocks(text)]
     }

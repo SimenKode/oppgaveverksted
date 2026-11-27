@@ -9,15 +9,23 @@ import { CopilotDialog } from '../components/CopilotDialog'
 export function ReviewView() {
   const { project, update, settings, select, setView, toast } = useApp()
   const [chosen, setChosen] = useState<Set<string> | null>(null)
-  const [plan, setPlan] = useState<{ plan: PromptPlan; tasks: Task[] } | null>(null)
+  const [plan, setPlan] = useState<{ plan: PromptPlan; tasks: Task[]; batch: number; batches: Task[][] } | null>(null)
   const issues = lintProject(project)
   const selected = chosen ?? new Set(project.tasks.map((t) => t.id))
   const tasks = project.tasks.filter((t) => selected.has(t.id))
-  const preview = useMemo(() => buildReviewPlan(project, settings, tasks), [project, settings, tasks])
+  const groups = Math.max(1, Math.ceil(tasks.length / Math.max(1, settings.reviewBatch)))
+  const preview = useMemo(() => buildReviewPlan(project, settings, tasks.slice(0, settings.reviewBatch)), [project, settings, tasks])
   const r = project.review
 
+  // Copilot fails on very long answers, so the check runs in groups
+  function startBatch(batches: Task[][], batch: number) {
+    setPlan({ plan: buildReviewPlan(project, settings, batches[batch]), tasks: batches[batch], batch, batches })
+  }
   function start() {
-    setPlan({ plan: buildReviewPlan(project, settings, tasks), tasks })
+    const size = Math.max(1, settings.reviewBatch)
+    const batches: Task[][] = []
+    for (let i = 0; i < tasks.length; i += size) batches.push(tasks.slice(i, i + size))
+    startBatch(batches, 0)
   }
 
   function applyRevision(taskId: string) {
@@ -77,8 +85,8 @@ export function ReviewView() {
           <button onClick={() => setChosen(null)}>Velg alle</button>
           <button onClick={() => setChosen(new Set())}>Velg ingen</button>
           <span className="muted">
-            {tasks.length} av {project.tasks.length} valgt · meldingen blir {preview.messages.reduce((n, m) => n + m.text.length, 0).toLocaleString('nb-NO')} tegn
-            {preview.messages.length > 1 ? ` i ${preview.messages.length} deler` : ''}
+            {tasks.length} av {project.tasks.length} valgt{groups > 1 ? ` · kontrolleres i ${groups} grupper à ${settings.reviewBatch}` : ''} · første melding blir{' '}
+            {preview.messages.reduce((n, m) => n + m.text.length, 0).toLocaleString('nb-NO')} tegn
           </span>
         </div>
         <ul className="choose">
@@ -174,13 +182,27 @@ export function ReviewView() {
 
       {plan && (
         <CopilotDialog
-          title="Kvalitetskontroll med Copilot"
+          title={`Kvalitetskontroll med Copilot${plan.batches.length > 1 ? ` (gruppe ${plan.batch + 1} av ${plan.batches.length})` : ''}`}
           plan={plan.plan}
           expect="kontroll"
           onReply={(json) => {
-            const { review, warnings } = reviewFromJson(json, plan.tasks)
+            const { review, warnings } = reviewFromJson(json, plan.tasks, project.tasks)
             if (!review.items.length && !review.summary) return { ok: false, message: 'Fant ingen tilbakemelding i svaret.', warnings }
-            update((d) => void (d.review = review))
+            // Number the feedback as the tasks are numbered in the quiz
+            for (const it of review.items) {
+              const i = project.tasks.findIndex((t) => t.id === it.taskId)
+              if (i >= 0) it.taskNumber = i + 1
+            }
+            update((d) => {
+              if (plan.batch === 0 || !d.review) d.review = review
+              else {
+                const ids = new Set(review.items.map((i) => i.taskId))
+                d.review.items = [...d.review.items.filter((i) => !ids.has(i.taskId)), ...review.items]
+                d.review.items.sort((a, b) => a.taskNumber - b.taskNumber)
+                if (review.summary) d.review.summary = `${d.review.summary}\n\nGruppe ${plan.batch + 1}: ${review.summary}`.trim()
+                d.review.createdAt = review.createdAt
+              }
+            })
             const bad = review.items.filter((i) => i.severity !== 'ok').length
             return {
               ok: true,
@@ -188,6 +210,11 @@ export function ReviewView() {
               warnings
             }
           }}
+          next={
+            plan.batch + 1 < plan.batches.length
+              ? { label: `Neste gruppe (${plan.batch + 2} av ${plan.batches.length})`, run: () => startBatch(plan.batches, plan.batch + 1) }
+              : undefined
+          }
           onClose={() => setPlan(null)}
         />
       )}

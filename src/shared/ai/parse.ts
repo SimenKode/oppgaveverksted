@@ -99,8 +99,25 @@ export function replyKind(json: unknown): ReplyKind | null {
   return null
 }
 
+/** Our own prompt (it contains the JSON template) must never be read as a reply */
+export function isOwnPrompt(text: string): boolean {
+  const t = text.trimStart()
+  return t.startsWith('# Oppgaveverksted') || t.startsWith('Dette er del ') || /Du har fått kildematerialet i de \d+ forrige meldingene/.test(t)
+}
+
+/** The template in the prompt uses "…" as placeholder values; a real reply does not */
+export function looksLikeTemplate(json: unknown): boolean {
+  const s = JSON.stringify(json)
+  const placeholders = (s.match(/"…"|"Tema - Underemne"|"Tema i emnet"|"Kort, beskrivende tittel"/g) ?? []).length
+  return placeholders >= 2
+}
+
 export function parseReply(text: string): ParsedReply {
+  if (isOwnPrompt(text))
+    throw new Error('Det på utklippstavlen er meldingen til Copilot, ikke svaret. Klikk kopier-knappen under svaret i Copilot først.')
   const json = extractJson(text)
+  if (looksLikeTemplate(json))
+    throw new Error('Dette er malen fra meldingen, ikke et svar fra Copilot. Klikk kopier-knappen under svaret i Copilot først.')
   return { kind: replyKind(json), json }
 }
 

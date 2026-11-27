@@ -1,5 +1,7 @@
 # Utprøving i Windows 11
 
+Første fulle kjøring mot Copilot er gjort; se [copilot-erfaringer.md](copilot-erfaringer.md).
+
 Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
 
 ## Installasjon og oppstart
@@ -23,8 +25,6 @@ Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
       «Microsoft 365 Copilot Chat i nettleseren» under Innstillinger.
 - [ ] Lim inn meldingen, velg Think Deeper, send.
 - [ ] Klikk Kopier under svaret: programmet henter oppgavene automatisk.
-- [ ] Hvis meldingen er for lang for Copilot: senk «Maks tegn per melding» og prøv igjen.
-      Skriv ned hvor grensen går.
 - [ ] Kvalitetskontroll: tilbakemeldingen vises per oppgave, og «Bruk Copilots
       versjon» virker.
 - [ ] «Forbedre med Copilot» på én oppgave.

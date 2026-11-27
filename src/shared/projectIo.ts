@@ -1,6 +1,6 @@
 // Reading and writing project files (.oppgaver.json), and recognising a
 // WISEflow export when the lecturer opens one.
-import type { Project, Source, Task } from './model'
+import type { Part, Project, Source, Task } from './model'
 import { emptyOrder, emptyProject, uid } from './model'
 import { wiseflowToTasks, type ImportResult } from './formats/wiseflow'
 
@@ -30,7 +30,12 @@ export function loadText(text: string): Loaded {
 
 export function normalizeProject(raw: Record<string, unknown>): Project {
   const base = emptyProject()
-  const order = { ...emptyOrder(), ...((raw.order as object) ?? {}) }
+  const rawOrder = (raw.order as Partial<Project['order']> | undefined) ?? {}
+  const order = { ...emptyOrder(), ...rawOrder, free: { ...emptyOrder().free, ...(rawOrder.free ?? {}) } }
+  const tasks = (Array.isArray(raw.tasks) ? (raw.tasks as Task[]) : []).map((t) => ({
+    ...t,
+    parts: t.parts.map((p): Part => (p.type === 'cloze' && !p.variant ? ({ ...(p as object), variant: 'text' } as Part) : p))
+  }))
   const sources = (Array.isArray(raw.sources) ? (raw.sources as Source[]) : []).map((s) => ({
     ...s,
     id: s.id || uid(),
@@ -44,7 +49,7 @@ export function normalizeProject(raw: Record<string, unknown>): Project {
     title: String(raw.title ?? base.title),
     courseCode: String(raw.courseCode ?? ''),
     semester: String(raw.semester ?? ''),
-    tasks: Array.isArray(raw.tasks) ? (raw.tasks as Task[]) : [],
+    tasks,
     sources,
     order,
     review: (raw.review as Project['review']) ?? null

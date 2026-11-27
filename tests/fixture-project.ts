@@ -87,7 +87,7 @@ export function fixtureProject(): Project {
       id: 't5',
       title: 'Vannets bestanddeler',
       topic: '',
-      parts: [{ id: 'p5', type: 'cloze', stimulus: 'Fyll inn.', points: 1, answerKey: '', text: 'Vann består av [[hydrogen]] og [[oksygen]].', caseSensitive: false }]
+      parts: [{ id: 'p5', type: 'cloze', variant: 'text', stimulus: 'Fyll inn.', points: 1, answerKey: '', text: 'Vann består av [[hydrogen]] og [[oksygen]].', caseSensitive: false }]
     },
     {
       id: 't6',
