@@ -8,8 +8,10 @@ Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
 
 - [x] Zip: pakk ut og start `Oppgaveverksted.exe` som vanlig bruker. Ingen spørsmål om
       administrator (28.11.2026).
-- [ ] Installasjonsprogram (fra GitHub Actions): installer som vanlig bruker. Ingen
-      UAC-spørsmål. Snarvei i Start-menyen og på skrivebordet.
+- [x] Installasjonsprogram (fra GitHub Actions): installer som vanlig bruker. Ingen
+      UAC-spørsmål. Snarvei i Start-menyen og på skrivebordet, avinstallering under
+      HKCU, også som oppgradering (28.11.2026, 0.2.0). Installasjonsprogrammet er på norsk,
+      bortsett fra siden der man velger «bare for meg» (tekst fra electron-builder).
 - [x] Lukk og åpne programmet igjen: prøven er der fortsatt (autolagring).
 - [x] Første oppstart med tom profil: velkomsten vises (28.11.2026).
 
@@ -34,6 +36,7 @@ Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
       (engelsk og norsk Copilot).
 - [x] Fri fordeling (4 oppgaver, 6 poeng) uten kilder: nøyaktig totalsum, skriveoppgaver over 0
       poeng, ingen ekstra runde (28.11.2026, engelsk Copilot).
+- [x] Faglig godkjenning med norsk Copilot i 0.2.0 fra installasjonsprogrammet (28.11.2026).
 - [ ] Copilot med jobbkonto (Microsoft 365 Copilot Chat): samme knappenavn og samme grense på filer?
 
 ## USN-oppsett
