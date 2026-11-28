@@ -12,9 +12,46 @@ function fileName(p: string): string {
 }
 
 export function SourcesView() {
-  const { project, update } = useApp()
+  const { project, update, setView, settings } = useApp()
+  const fresh = !project.sources.length && !project.tasks.length
   return (
     <div className="page">
+      {fresh && (
+        <section className="card welcome">
+          <h2>Velkommen til Oppgaveverksted</h2>
+          <p>Programmet hjelper deg å lage oppgaver til WISEflow og Canvas, med Copilot som KI-hjelper. Slik går du fram:</p>
+          <ol>
+            <li>
+              <strong>Emne og pensum</strong> (her): legg inn emnebeskrivelsen og pensumet som lenker eller filer.
+            </li>
+            <li>
+              <strong>Bestilling</strong>: si hvor mange oppgaver du vil ha, og hva slags. Programmet lager meldingen til Copilot og henter oppgavene fra svaret.
+            </li>
+            <li>
+              <strong>Oppgaver</strong>: les og rediger oppgavene. Velg oppgaver og be Copilot om faglig godkjenning eller en ny versjon.
+            </li>
+            <li>
+              <strong>Kvalitetskontroll</strong>: la Copilot lese gjennom hele settet som en kritisk fagfelle.
+            </li>
+            <li>
+              <strong>Eksport</strong>: lagre til WISEflow, Canvas eller Word.
+            </li>
+          </ol>
+          <p className="muted">
+            Har du oppgaver i WISEflow fra før, kan du åpne en JSON-eksport med <strong>Åpne</strong> øverst. Copilot-appen må være installert, og du må være
+            logget inn i den. Programmet sender ingenting til KI-tjenester selv.
+          </p>
+          {!settings.usn && (
+            <p className="muted">
+              Jobber du ved USN? Slå på USN-oppsett under{' '}
+              <button className="linklike" onClick={() => setView('innstillinger')}>
+                Innstillinger
+              </button>{' '}
+              for å finne emneplanen med et søk.
+            </p>
+          )}
+        </section>
+      )}
       <h1>Emne og pensum</h1>
       <p className="lead">
         Legg inn emnet og pensumet oppgavene skal bygge på. Programmet henter teksten og tar den med i meldingen til Copilot. Store filer kan du i stedet legge ved
@@ -128,7 +165,7 @@ function SourceList({ role, title, help }: { role: SourceRole; title: string; he
       <div className="row">
         <input
           className="grow"
-          placeholder="Lim inn en lenke (https://…)"
+          placeholder="Lim inn en lenke som begynner med https://"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && addUrl()}

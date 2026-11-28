@@ -34,7 +34,7 @@ export function OrderView() {
   return (
     <div className="page">
       <h1>Bestilling</h1>
-      <p className="lead">Beskriv oppgavene du vil ha. Programmet lager en melding du limer inn i Copilot, og henter oppgavene fra svaret.</p>
+      <p className="lead">Beskriv oppgavene du vil ha. Programmet sender bestillingen til Copilot og henter oppgavene fra svaret.</p>
 
       <section className="card">
         <h2>Hvordan vil du bestille?</h2>
@@ -92,7 +92,7 @@ export function OrderView() {
             </strong>{' '}
             {project.tasks.length > 0 && (
               <span className="muted">
-                Quizen har allerede {project.tasks.length} oppgaver; Copilot lager bare det som mangler.
+                Prøven har allerede {project.tasks.length} oppgaver; Copilot lager bare det som mangler.
               </span>
             )}{' '}
             {rounds > 1 && <span className="muted">Copilot lager dem i runder à {settings.perRound}, så svarene ikke blir for lange.</span>}
@@ -251,7 +251,7 @@ export function OrderView() {
           Andre ønsker
           <textarea
             rows={3}
-            placeholder="F.eks. bruk eksempler fra byggeplassen, unngå regneoppgaver, ta med en sammensatt oppgave med passasje …"
+            placeholder="F.eks. bruk eksempler fra byggeplassen, unngå regneoppgaver, ta med en sammensatt oppgave med passasje"
             value={o.extra}
             onChange={(e) => set((oo) => void (oo.extra = e.target.value))}
           />
@@ -274,7 +274,13 @@ export function OrderView() {
           expect="oppgaver"
           onReply={(json) => {
             const { tasks, warnings } = aiTasksToTasks(json)
-            if (!tasks.length) return { ok: false, message: 'Fant ingen oppgaver i svaret.', warnings }
+            if (!tasks.length)
+              return {
+                ok: false,
+                message:
+                  'Copilot svarte, men ikke med oppgaver. Se svaret i Copilot: kanskje stiller den et spørsmål, eller den har laget en egen quiz. Trykk «Prøv igjen», gjerne etter at du har lagt inn emnebeskrivelse og pensum.',
+                warnings
+              }
             update((d) => {
               for (const t of tasks) {
                 for (const p of t.parts) if (p.type === 'mcq') p.announceCorrectCount = d.order.announceCorrectCount

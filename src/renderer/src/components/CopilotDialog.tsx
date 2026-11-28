@@ -78,6 +78,8 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
   const planRef = useRef(plan)
   const chatOpen = useRef(false)
   const continueAuto = useRef(false)
+  const nextRef = useRef(next)
+  nextRef.current = next
   const waitStart = useRef<number | null>(null)
 
   useEffect(() => {
@@ -190,13 +192,17 @@ export function CopilotDialog({ title, plan, expect, onReply, onClose, next }: P
       setSteps((cur) => cur.map((s) => ({ ...s, status: 'done' })))
       setRunState('idle')
       const ok = accept(res.text, false)
-      if (ok && runAllRef.current && next) {
-        continueAuto.current = true
-        setContinuing(true)
+      // Decide on the next round after the reply is in the quiz: `next` from when this
+      // run started is out of date, and the round just finished may have been the last
+      if (ok && runAllRef.current)
         setTimeout(() => {
-          if (continueAuto.current) next.run()
-        }, 1500)
-      }
+          if (!nextRef.current) return
+          continueAuto.current = true
+          setContinuing(true)
+          setTimeout(() => {
+            if (continueAuto.current) nextRef.current?.run()
+          }, 1500)
+        }, 100)
     } catch (e) {
       setError(errorText(e))
       setRunState('error')

@@ -359,7 +359,7 @@ function taskBlocks(t: Task, n: number, withAnswers: boolean): Block[] {
 
 export function projectToDocument(project: Project, opts: DocxOptions): Document {
   const now = opts.now ?? new Date()
-  const title = project.title || 'Quiz'
+  const title = project.title || 'Prøve'
   const intro: Block[] = [
     new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: title })] }),
     para(opts.withAnswers ? 'Versjon for ekstern kontroll – med fasit' : 'Versjon uten fasit (slik kandidaten ser oppgavene)', {

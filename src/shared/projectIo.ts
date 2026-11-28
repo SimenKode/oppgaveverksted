@@ -25,7 +25,7 @@ export function loadText(text: string): Loaded {
   const o = json as Record<string, unknown>
   if (o && o.format === 'oppgaveverksted') return { kind: 'project', project: normalizeProject(o) }
   if (o && (Array.isArray(o.data) || Array.isArray(json))) return { kind: 'wiseflow', result: wiseflowToTasks(json) }
-  throw new Error('Kjenner ikke igjen fila. Åpne en quiz lagret i Oppgaveverksted eller en JSON-eksport fra WISEflow.')
+  throw new Error('Kjenner ikke igjen fila. Åpne en prøve lagret i Oppgaveverksted eller en JSON-eksport fra WISEflow.')
 }
 
 export function normalizeProject(raw: Record<string, unknown>): Project {

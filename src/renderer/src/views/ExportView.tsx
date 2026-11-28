@@ -6,9 +6,10 @@ import { projectToQtiZip } from '@shared/formats/qti'
 import { projectToDocx } from '@shared/formats/docx'
 import { projectPoints } from '@shared/model'
 import { fmt } from '@shared/scoring'
+import { ask } from '../components/Ask'
 
 function baseName(p: { title: string; courseCode: string }): string {
-  return ([p.courseCode, p.title].filter(Boolean).join(' ') || 'quiz').replace(/[\\/:*?"<>|]+/g, '-')
+  return ([p.courseCode, p.title].filter(Boolean).join(' ') || 'prove').replace(/[\\/:*?"<>|]+/g, '-')
 }
 
 export function ExportView() {
@@ -21,7 +22,18 @@ export function ExportView() {
   const name = baseName(project)
 
   async function run(label: string, f: () => Promise<string | null>) {
-    if (errors.length && !confirm(`Quizen har ${errors.length} feil (se lista). Eksportere likevel?`)) return
+    if (errors.length) {
+      const go = await ask({
+        title: 'Prøven har feil',
+        message: `Prøven har ${errors.length} feil som bør rettes før eksport. De står i lista på denne siden.`,
+        buttons: [
+          { value: 'cancel', label: 'Rett feilene først', primary: true },
+          { value: 'go', label: 'Eksporter likevel' }
+        ],
+        cancel: 'cancel'
+      })
+      if (go !== 'go') return
+    }
     setBusy(label)
     try {
       const path = await f()

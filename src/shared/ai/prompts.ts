@@ -285,7 +285,9 @@ function schemaExample(types: QuestionType[], composite: boolean): string {
 }
 
 function courseName(p: Project): string {
-  const name = [p.courseCode, p.title].filter(Boolean).join(' ')
+  // The default name of a new quiz says nothing about the course
+  const title = /^ny (prøve|quiz)$/i.test(p.title.trim()) ? '' : p.title.trim()
+  const name = [p.courseCode, title].filter(Boolean).join(' ')
   return name ? `emnet ${name}` : 'emnet'
 }
 
@@ -344,6 +346,7 @@ function freeRound(project: Project, settings: Settings): RoundSpec {
       (last ? ', slik at prøven får riktig totalsum.' : '.')
   )
   lines.push(`Velg selv en variert blanding av disse typene: ${types.map((t) => TYPE_LABELS[t]).join(', ')}.`)
+  if (composite === 0) lines.push('Lag bare enkle oppgaver med én del hver, uten passasje og deloppgaver.')
   if (composite > 0)
     lines.push(
       `${composite} av oppgavene skal være større, sammensatte oppgaver: en passasje med et realistisk case eller felles data øverst, og 2–4 deloppgaver (a, b, c) av ulike typer. De sammensatte oppgavene skal gi flere poeng enn de enkle.`
@@ -375,6 +378,7 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
     '# Oppgaveverksted: bestilling av oppgaver',
     `Du er en erfaren faglærer og eksamensforfatter ved et norsk universitet. Du skal lage oppgaver til en digital prøve i ${courseName(project)}${project.semester ? ` (${project.semester})` : ''}. Prøven gjennomføres i WISEflow (FLOWmulti), og oppgavene kan også brukes i Canvas.`,
     'Tenk grundig gjennom faginnholdet før du svarer. Kontroller at hver fasit er faglig riktig ut fra kildematerialet, og at ingen gale alternativer også kan forsvares som riktige.',
+    'Svar alltid med JSON-kodeblokken som er beskrevet nederst, uten å stille spørsmål tilbake. Mangler noe av kildematerialet, lager du oppgavene ut fra emnet og vanlig pensum på nivået. Ikke bruk Copilots egne quiz-, kort- eller sidevisninger; svaret skal være ren tekst med én kodeblokk.',
     attachmentLines(attachments)
   ]
     .filter(Boolean)

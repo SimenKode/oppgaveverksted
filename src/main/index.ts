@@ -72,10 +72,10 @@ function registerIpc(): void {
 
   ipcMain.handle('project:open', async () => {
     const res = await dialog.showOpenDialog(win!, {
-      title: 'Åpne quiz eller WISEflow-eksport',
+      title: 'Åpne prøve eller WISEflow-eksport',
       properties: ['openFile'],
       filters: [
-        { name: 'Quiz eller WISEflow-eksport', extensions: ['json'] },
+        { name: 'Prøve eller WISEflow-eksport', extensions: ['json'] },
         { name: 'Alle filer', extensions: ['*'] }
       ]
     })
@@ -88,9 +88,9 @@ function registerIpc(): void {
     let target = path
     if (!target) {
       const res = await dialog.showSaveDialog(win!, {
-        title: 'Lagre quiz',
+        title: 'Lagre prøve',
         defaultPath: join(app.getPath('documents'), `${safeName(suggested)}.oppgaver.json`),
-        filters: [{ name: 'Quiz (Oppgaveverksted)', extensions: ['json'] }]
+        filters: [{ name: 'Prøve (Oppgaveverksted)', extensions: ['json'] }]
       })
       if (res.canceled || !res.filePath) return null
       target = res.filePath
@@ -191,7 +191,7 @@ function registerIpc(): void {
 }
 
 function safeName(s: string): string {
-  return (s || 'quiz').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'quiz'
+  return (s || 'prove').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'prove'
 }
 
 app.whenReady().then(() => {

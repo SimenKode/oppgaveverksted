@@ -60,9 +60,11 @@ export function AppProvider({ children, onToast }: { children: ReactNode; onToas
         try {
           const l = loadText(auto)
           if (l.kind === 'project') {
-            const meta = JSON.parse(auto) as { __path?: string }
+            const meta = JSON.parse(auto) as { __path?: string; __saved?: boolean }
             setProject(l.project)
             setPath(meta.__path ?? null)
+            // The autosave remembers whether the quiz matched its file
+            if (meta.__path && meta.__saved) setSavedVersion(l.project)
             if (l.project.tasks.length) setView('oppgaver')
           }
         } catch {
@@ -78,10 +80,10 @@ export function AppProvider({ children, onToast }: { children: ReactNode; onToas
     if (!loaded) return
     const t = setTimeout(() => {
       const text = serializeProject(project)
-      void window.api.writeAutosave(text.replace(/^\{/, `{"__path":${JSON.stringify(path)},`))
+      void window.api.writeAutosave(text.replace(/^\{/, `{"__path":${JSON.stringify(path)},"__saved":${savedVersion === project},`))
     }, 700)
     return () => clearTimeout(t)
-  }, [project, path, loaded])
+  }, [project, path, loaded, savedVersion])
 
   const update = useCallback((recipe: (d: Draft<Project>) => void) => {
     setProject((cur) => {

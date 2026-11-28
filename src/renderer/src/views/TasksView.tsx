@@ -12,6 +12,7 @@ import { TaskPreview } from '../components/TaskPreview'
 import { ApprovalTag, approvalState, ReviewNotesView, severityLabel } from '../components/ReviewNotes'
 import { buildApprovalPlan, buildRevisePlan, type PromptPlan } from '@shared/ai/prompts'
 import { mergeReviewItems, reviewFromJson, revisedFromJson } from '@shared/ai/review'
+import { ask } from '../components/Ask'
 
 type Mode = 'les' | 'rediger'
 type StatusFilter = 'alle' | 'feil' | 'merknader' | 'ikke-godkjent' | 'godkjent'
@@ -107,7 +108,7 @@ export function TasksView() {
     const t = j.tasks[j.index]
     const { review, warnings } = reviewFromJson(json, [t], project.tasks)
     const item = review.items.find((i) => i.taskId === t.id)
-    if (!item) return { ok: false, message: 'Fant ingen vurdering av oppgaven i svaret.', warnings }
+    if (!item) return { ok: false, message: 'Copilot svarte, men uten vurdering av oppgaven. Se svaret i Copilot, og trykk «Prøv igjen».', warnings }
     update((d) => {
       const nr = d.tasks.findIndex((x) => x.id === t.id) + 1
       if (nr > 0) item.taskNumber = nr
@@ -121,7 +122,7 @@ export function TasksView() {
   function onReviseReply(j: Extract<Job, { kind: 'revise' }>, json: unknown) {
     const sent = j.batches[j.batch]
     const { revised, warnings } = revisedFromJson(json, sent, project.tasks)
-    if (!revised.length) return { ok: false, message: 'Fant ingen oppgaver i svaret.', warnings }
+    if (!revised.length) return { ok: false, message: 'Copilot svarte, men uten nye versjoner av oppgavene. Se svaret i Copilot, og trykk «Prøv igjen».', warnings }
     update((d) => {
       for (const r of revised) {
         const i = d.tasks.findIndex((x) => x.id === r.taskId)
@@ -199,7 +200,27 @@ export function TasksView() {
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => toggle(t.id, e.target.checked)}
                 />
-                <div className="t-body">
+                <div
+                  className="t-body"
+                  role="button"
+                  tabIndex={0}
+                  aria-current={t.id === task?.id ? 'true' : undefined}
+                  onKeyDown={(e) => {
+                    // Enter or space opens the task; the arrow keys move through the list
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      select(t.id)
+                    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      const all = [...(e.currentTarget.closest('ol')?.querySelectorAll<HTMLElement>('.t-body') ?? [])]
+                      const i = all.indexOf(e.currentTarget)
+                      const next = all[e.key === 'ArrowDown' ? Math.min(all.length - 1, i + 1) : Math.max(0, i - 1)]
+                      const id = shown[all.indexOf(next)]?.id
+                      if (id) select(id)
+                      next?.focus()
+                    }
+                  }}
+                >
                   <div className="t-title">
                     <span className="t-num">{n}.</span> {t.title || '(uten tittel)'}
                   </div>
@@ -208,8 +229,16 @@ export function TasksView() {
                     <span className="t-points">{fmt(taskPoints(t))} p</span>
                   </div>
                   <div className="t-status">
-                    {err && <span className="tag bad">Feil som må rettes</span>}
-                    {!err && ti.length > 0 && <span className="tag warn">Advarsel</span>}
+                    {err && (
+                      <span className="tag bad" title={ti.map((i) => i.message).join('\n')}>
+                        Feil som må rettes
+                      </span>
+                    )}
+                    {!err && ti.length > 0 && (
+                      <span className="tag warn" title={ti.map((i) => i.message).join('\n')}>
+                        Advarsel
+                      </span>
+                    )}
                     {rev && rev.severity !== 'ok' && <span className={`tag ${rev.severity}`}>Copilot: {severityLabel(rev.severity)}</span>}
                     <ApprovalTag item={rev} task={t} />
                   </div>
@@ -516,8 +545,17 @@ function TaskEditor({
         <button onClick={onRevise}>Revider med Copilot</button>
         <button
           className="danger"
-          onClick={() => {
-            if (!confirm(`Slette «${task.title || 'oppgaven'}»? (Du kan angre.)`)) return
+          onClick={async () => {
+            const ok = await ask({
+              title: 'Slette oppgaven?',
+              message: `«${task.title || 'Oppgaven'}» blir slettet. Du kan angre med Angre-knappen øverst.`,
+              buttons: [
+                { value: 'yes', label: 'Slett', danger: true },
+                { value: 'no', label: 'Avbryt', primary: true }
+              ],
+              cancel: 'no'
+            })
+            if (ok !== 'yes') return
             update((d) => void (d.tasks = d.tasks.filter((t) => t.id !== task.id)))
             select(project.tasks[idx + 1]?.id ?? project.tasks[idx - 1]?.id ?? null)
           }}

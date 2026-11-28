@@ -54,11 +54,13 @@ export function ReviewView() {
 
       <section className="card">
         <h2>Programmets egne sjekker</h2>
-        {issues.length === 0 ? (
+        {project.tasks.length === 0 ? (
+          <p className="muted">Ingen oppgaver å kontrollere ennå.</p>
+        ) : issues.length === 0 ? (
           <p className="ok">Ingen mekaniske feil funnet.</p>
         ) : (
           <ul className="issues">
-            {issues.slice(0, 40).map((i, k) => {
+            {issues.map((i, k) => {
               const t = project.tasks.find((x) => x.id === i.taskId)
               return (
                 <li key={k} className={i.level}>
@@ -75,7 +77,6 @@ export function ReviewView() {
                 </li>
               )
             })}
-            {issues.length > 40 && <li>Og {issues.length - 40} til.</li>}
           </ul>
         )}
       </section>
@@ -179,7 +180,7 @@ export function ReviewView() {
           expect="kontroll"
           onReply={(json) => {
             const { review, warnings } = reviewFromJson(json, plan.tasks, project.tasks)
-            if (!review.items.length && !review.summary) return { ok: false, message: 'Fant ingen tilbakemelding i svaret.', warnings }
+            if (!review.items.length && !review.summary) return { ok: false, message: 'Copilot svarte, men uten tilbakemelding på oppgavene. Se svaret i Copilot, og trykk «Prøv igjen».', warnings }
             // Number the feedback as the tasks are numbered in the quiz
             for (const it of review.items) {
               const i = project.tasks.findIndex((t) => t.id === it.taskId)

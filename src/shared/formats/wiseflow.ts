@@ -734,9 +734,17 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
   }
 }
 
-function describeValidation(type: string, penalty: number): string {
-  const kind = type === 'exactMatch' ? 'nøyaktig treff' : type === 'partialMatchElement' ? 'delvis treff per svar' : 'delvis treff'
-  return `${kind}, ${penalty > 0 ? 'minuspoeng ' + penalty : 'ingen minuspoeng'}`
+function describeValidation(type: string, penalty: number, negative: boolean): string {
+  const kind =
+    type === 'exactMatch'
+      ? 'nøyaktig treff'
+      : type === 'partialMatchElement'
+        ? 'delvis treff per svar'
+        : type === 'partialMatch'
+          ? 'delvis treff (WISEflows standard)'
+          : 'delvis treff'
+  const pen = penalty > 0 ? `minuspoeng ${penalty} per galt svar` : 'ingen minuspoeng'
+  return `${kind}, ${pen}${negative ? ', og summen kan bli negativ' : ', laveste sum 0'}`
 }
 
 /** The program always follows the manual's scoring rules; say so when an imported task changes. */
@@ -746,9 +754,10 @@ function noteScoringChange(w: Json, part: Part, warnings: string[], title: strin
   const v = ((w.data as Json | undefined)?.validation as Json | undefined) ?? {}
   const oldType = str(v.scoring_type) || 'exactMatch'
   const oldPenalty = penaltyOf(w.data as Json) ?? 0
-  if (oldType === rule.scoringType && oldPenalty === rule.penalty) return
+  const oldNegative = v.allow_negative_scores === true
+  if (oldType === rule.scoringType && oldPenalty === rule.penalty && !oldNegative) return
   warnings.push(
-    `«${title}»: Poenggivningen følger nå reglene i forfattermanualen (${describeValidation(rule.scoringType, rule.penalty)}). Før: ${describeValidation(oldType, oldPenalty)}.`
+    `«${title}»: Poenggivningen følger nå reglene i forfattermanualen: ${describeValidation(rule.scoringType, rule.penalty, false)}. Før: ${describeValidation(oldType, oldPenalty, oldNegative)}.`
   )
 }
 

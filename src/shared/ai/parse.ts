@@ -83,7 +83,7 @@ export function extractJson(text: string): unknown {
   throw new Error(
     lastErr
       ? `Fant ikke gyldig JSON i svaret (${(lastErr as Error).message}). Be Copilot om å svare med én JSON-kodeblokk.`
-      : 'Fant ingen JSON i teksten. Kopier hele svaret fra Copilot med kopier-knappen under svaret.'
+      : 'Fant ingen JSON i svaret fra Copilot. Se svaret i Copilot: kanskje stiller den et spørsmål, eller den har svart med noe annet enn en kodeblokk. Trykk «Prøv igjen». Kopierer du selv, bruk kopier-knappen under hele svaret.'
   )
 }
 

@@ -367,7 +367,7 @@ export const emptyOrder = (): Order => ({
 export const emptyProject = (): Project => ({
   format: 'oppgaveverksted',
   version: 1,
-  title: 'Ny quiz',
+  title: 'Ny prøve',
   courseCode: '',
   semester: '',
   tasks: [],

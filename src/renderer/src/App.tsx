@@ -10,6 +10,7 @@ import { ReviewView } from './views/ReviewView'
 import { ExportView } from './views/ExportView'
 import { SettingsView } from './views/SettingsView'
 import { fmt } from '@shared/scoring'
+import { AskHost, ask, notice } from './components/Ask'
 
 interface Toast {
   id: number
@@ -27,6 +28,7 @@ export function App() {
   return (
     <AppProvider onToast={onToast}>
       <Shell />
+      <AskHost />
       <div className="toasts">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
@@ -73,20 +75,42 @@ function Shell() {
 
   useEffect(() => {
     const name = app.path ? app.path.split(/[\\/]/).pop() : 'ikke lagret'
-    document.title = `${project.title || 'Quiz'} (${name}${app.saved || !app.path ? '' : ', endret'}) – Oppgaveverksted`
+    document.title = `${project.title || 'Prøve'} (${name}${app.saved || !app.path ? '' : ', endret'}) – Oppgaveverksted`
   }, [project.title, app.path, app.saved])
 
-  async function save(asNew: boolean) {
+  async function save(asNew: boolean): Promise<boolean> {
     try {
       const path = await window.api.saveProject(asNew ? null : app.path, serializeProject(project), project.title)
       if (path) {
         app.setPath(path)
         app.markSaved()
         app.toast(`Lagret: ${path}`)
+        return true
       }
     } catch (e) {
       app.toast(`Kunne ikke lagre: ${(e as Error).message}`, 'feil')
     }
+    return false
+  }
+
+  /** Before the open quiz is replaced: offer to save it if it has changes that are not in a file */
+  async function mayLeave(): Promise<boolean> {
+    const empty = !project.tasks.length && !project.sources.length
+    if (empty || app.saved) return true
+    const choice = await ask({
+      title: 'Lagre prøven først?',
+      message: app.path
+        ? 'Prøven som er åpen, har endringer som ikke er lagret i fila.'
+        : 'Prøven som er åpen, er ikke lagret i en fil. Den ligger bare i autolagringen, som blir erstattet.',
+      buttons: [
+        { value: 'save', label: 'Lagre først', primary: true },
+        { value: 'go', label: 'Fortsett uten å lagre' },
+        { value: 'cancel', label: 'Avbryt' }
+      ],
+      cancel: 'cancel'
+    })
+    if (choice === 'save') return save(false)
+    return choice === 'go'
   }
 
   async function open() {
@@ -95,12 +119,28 @@ function Shell() {
       if (!f) return
       const l = loadText(f.content)
       if (l.kind === 'project') {
+        if (!(await mayLeave())) return
         app.replace(l.project, f.path)
         setView(l.project.tasks.length ? 'oppgaver' : 'kilder')
         app.toast(`Åpnet ${f.name}`)
       } else {
         const tasks = withFreshIds(l.result.tasks)
-        const add = project.tasks.length > 0 && confirm(`Fila er en WISEflow-eksport med ${tasks.length} oppgaver.\n\nOK: legg dem til i quizen som er åpen.\nAvbryt: åpne dem som en ny quiz.`)
+        let add = false
+        if (project.tasks.length > 0) {
+          const choice = await ask({
+            title: 'Oppgaver fra WISEflow',
+            message: `Fila er en eksport fra WISEflow med ${tasks.length} oppgave${tasks.length === 1 ? '' : 'r'}. Hvor vil du ha dem?`,
+            buttons: [
+              { value: 'add', label: 'Legg dem til i prøven som er åpen', primary: true },
+              { value: 'new', label: 'Åpne dem som en ny prøve' },
+              { value: 'cancel', label: 'Avbryt' }
+            ],
+            cancel: 'cancel'
+          })
+          if (choice === 'cancel') return
+          add = choice === 'add'
+          if (!add && !(await mayLeave())) return
+        }
         if (add) {
           app.update((d) => {
             d.tasks.push(...tasks)
@@ -114,15 +154,15 @@ function Shell() {
         app.select(tasks[0]?.id ?? null)
         setView('oppgaver')
         app.toast(`Hentet ${tasks.length} oppgaver fra WISEflow.`)
-        if (l.result.warnings.length) alert('Merk ved import fra WISEflow:\n\n' + l.result.warnings.map((w) => '• ' + w).join('\n'))
+        if (l.result.warnings.length) await notice('Merk ved import fra WISEflow', 'Oppgavene er hentet. Dette bør du vite:', l.result.warnings)
       }
     } catch (e) {
       app.toast((e as Error).message, 'feil')
     }
   }
 
-  function newProject() {
-    if (project.tasks.length && !app.saved && !confirm('Starte en ny quiz? Den som er åpen nå, er ikke lagret til fil (men du kan angre).')) return
+  async function newProject() {
+    if (!(await mayLeave())) return
     app.replace(emptyProject(), null)
     setView('kilder')
   }
@@ -136,7 +176,7 @@ function Shell() {
         </button>
         <div className="topbar-actions">
           <button onClick={newProject}>Ny</button>
-          <button onClick={open} title="Åpne en quiz eller en JSON-eksport fra WISEflow">
+          <button onClick={open} title="Åpne en prøve eller en JSON-eksport fra WISEflow">
             Åpne
           </button>
           <button onClick={() => save(false)} title="Ctrl+S">
