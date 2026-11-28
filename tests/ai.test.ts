@@ -125,6 +125,35 @@ describe('prompts', () => {
     expect(buildGenerationPlan(p, s, 2).messages[0].text).toContain('Lag 5 oppgaver (runde 3 av 3)')
   })
 
+  test('free order: the last round must hit the total, and no part may get 0 points', () => {
+    const p = fixtureProject()
+    p.order.mode = 'free'
+    const have = p.tasks.length
+    p.order.free = { ...p.order.free, taskCount: have + 3, totalPoints: 100 }
+    const t = buildGenerationPlan(p, defaultSettings()).messages.at(-1)!.text
+    expect(t).toContain('Lag nå 3 oppgaver som til sammen gir nøyaktig')
+    expect(t).toMatch(/summen av «poeng» for alle deler i svaret skal være nøyaktig/)
+    expect(t).toContain('skal aldri ha 0 poeng')
+  })
+
+  test('free order: when earlier rounds used up the points, Copilot gets a minimum and the lecturer is told', () => {
+    const p = fixtureProject()
+    p.order.mode = 'free'
+    p.order.free = { ...p.order.free, taskCount: p.tasks.length + 4, totalPoints: 1 }
+    const plan = buildGenerationPlan(p, defaultSettings())
+    expect(plan.messages.at(-1)!.text).toContain('til sammen gir nøyaktig 2 poeng')
+    expect(plan.notes.some((n) => n.includes('totalsummen blir høyere enn bestilt'))).toBe(true)
+  })
+
+  test('a part Copilot gave 0 points is reported', () => {
+    const { tasks, warnings } = aiTasksToTasks({
+      oppgaveverksted: 'oppgaver',
+      oppgaver: [{ tittel: 'Drøft', deler: [{ type: 'essay', oppgavetekst: 'Drøft', poeng: 0, fasit: 'x' }] }]
+    })
+    expect(tasks[0].parts[0].points).toBe(0)
+    expect(warnings.some((w) => w.includes('0 poeng') && w.includes('Essay'))).toBe(true)
+  })
+
   test('review prompt numbers the tasks and includes the answer key', () => {
     const p = fixtureProject()
     const t = buildReviewPlan(p, { ...defaultSettings(), maxMessageChars: 100000 }).messages.at(-1)!.text

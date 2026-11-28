@@ -11,7 +11,7 @@ import type {
   QuestionType,
   Task
 } from '../model'
-import { clozeBlanks, mcqStimulus, newPart, uid } from '../model'
+import { TYPE_LABELS, clozeBlanks, mcqStimulus, newPart, uid } from '../model'
 import { htmlToText, looksLikeHtml, toHtml } from '../html'
 import { describeScoring } from '../scoring'
 
@@ -94,6 +94,7 @@ export function aiPartToPart(o: J, warnings: string[], where: string): Part | nu
   const answerKey = s(pick(o, 'fasit', 'sensorveiledning', 'løsningsforslag', 'answer_key'))
   const points = n(pick(o, 'poeng', 'points', 'maks_poeng'), type === 'passage' ? 0 : 1)
   const part = newPart(type, points)
+  if (type !== 'passage' && !(points > 0)) warnings.push(`${where}: Copilot ga 0 poeng til en del av typen ${TYPE_LABELS[type]}. Sett poeng i oppgavelista før du eksporterer.`)
   part.stimulus = stimulus
   part.answerKey = answerKey
   switch (part.type) {

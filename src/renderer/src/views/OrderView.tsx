@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useApp } from '../state'
 import type { BloomLevel, Difficulty, Order, QuestionType } from '@shared/model'
-import { CREATABLE_TYPES, TYPE_LABELS } from '@shared/model'
+import { CREATABLE_TYPES, TYPE_LABELS, projectPoints, taskPoints } from '@shared/model'
 import { buildGenerationPlan, orderedTaskCount, roundCount } from '@shared/ai/prompts'
 import { aiTasksToTasks } from '@shared/ai/schema'
 import { CopilotDialog } from '../components/CopilotDialog'
@@ -282,6 +282,10 @@ export function OrderView() {
               }
             })
             select(tasks[0].id)
+            // When the quiz is complete, the total must match the order (free mode counts the whole quiz)
+            const sum = projectPoints(project) + tasks.reduce((n, t) => n + taskPoints(t), 0)
+            if (o.mode === 'free' && project.tasks.length + tasks.length >= o.free.taskCount && Math.abs(sum - o.free.totalPoints) > 0.001)
+              warnings.push(`Prøven gir nå ${fmt(sum)} poeng, men du bestilte ${fmt(o.free.totalPoints)}. Juster poengene i oppgavelista.`)
             return { ok: true, message: `La til ${tasks.length} oppgave${tasks.length === 1 ? '' : 'r'}.`, warnings }
           }}
           onClose={() => {

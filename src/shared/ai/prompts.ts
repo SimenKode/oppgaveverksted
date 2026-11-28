@@ -294,7 +294,12 @@ interface RoundSpec {
   types: QuestionType[]
   composite: boolean
   label: string
+  /** For the lecturer, shown in the Copilot window */
+  notes?: string[]
 }
+
+/** Every task in a round gets at least this much, so a written task never ends up with 0 points */
+const MIN_POINTS_PER_TASK = 0.5
 
 function typesRound(project: Project, settings: Settings, round: number): RoundSpec {
   const o = project.order
@@ -316,7 +321,15 @@ function freeRound(project: Project, settings: Settings): RoundSpec {
   const leftPoints = Math.max(0, f.totalPoints - havePoints)
   const now = Math.min(settings.perRound, leftTasks)
   const last = now >= leftTasks
-  const points = last ? leftPoints : Math.round(((leftPoints * now) / leftTasks) * 4) / 4
+  const share = last ? leftPoints : Math.round(((leftPoints * now) / leftTasks) * 4) / 4
+  // Earlier rounds may have used up the points; then Copilot gets a sensible minimum, and the lecturer is told
+  const floor = now * MIN_POINTS_PER_TASK
+  const points = Math.max(share, floor)
+  const notes: string[] = []
+  if (share < floor)
+    notes.push(
+      `Prøven har allerede ${fmt(havePoints)} av ${fmt(f.totalPoints)} poeng. De ${now} nye oppgavene får derfor ca. ${fmt(points)} poeng, og totalsummen blir høyere enn bestilt. Juster poengene i oppgavelista etterpå.`
+    )
   const haveComposite = project.tasks.filter((t) => t.parts.length > 1).length
   const compositeLeft = Math.max(0, f.compositeCount - haveComposite)
   const composite = Math.min(now, last ? compositeLeft : Math.round((compositeLeft * now) / leftTasks))
@@ -336,8 +349,13 @@ function freeRound(project: Project, settings: Settings): RoundSpec {
       `${composite} av oppgavene skal være større, sammensatte oppgaver: en passasje med et realistisk case eller felles data øverst, og 2–4 deloppgaver (a, b, c) av ulike typer. De sammensatte oppgavene skal gi flere poeng enn de enkle.`
     )
   lines.push('Fordel poengene etter hvor mye tid og tenking oppgaven krever. Bruk poeng i steg på 0,25. Enkle lukkede oppgaver gir typisk 0,5–1 poeng; skriveoppgaver og sammensatte oppgaver mer.')
+  if (last && share >= floor)
+    lines.push(
+      `Kontroller før du svarer: summen av «poeng» for alle deler i svaret skal være nøyaktig ${fmt(points)}, ellers får prøven feil totalsum.`
+    )
   lines.push('Dekk ulike deler av kildematerialet, og unngå at to oppgaver spør om det samme.')
   return {
+    notes,
     lines,
     types: composite > 0 && !types.includes('passage') ? [...types, 'passage'] : types,
     composite: composite > 0,
@@ -349,6 +367,7 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
   const notes: string[] = []
   const o = project.order
   const spec = o.mode === 'free' ? freeRound(project, settings) : typesRound(project, settings, round)
+  notes.push(...(spec.notes ?? []))
   const { blocks, attachments } = sourceBlocks(project, settings, notes)
   if (!blocks.length && !attachments.length) notes.push('Ingen kilder er tatt med. Legg til emnebeskrivelse og pensum for bedre oppgaver.')
 
@@ -409,7 +428,7 @@ export function buildGenerationPlan(project: Project, settings: Settings, round 
       'JSON-en skal ha samme oppbygging som malen under. Feltet «' +
       MARKER_KEY +
       '» skal stå med verdien «oppgaver». Hver oppgave har «tittel», «tema» og en liste «deler»: én del for vanlige oppgaver, passasje + deloppgaver for sammensatte. ' +
-      '«poeng» er et tall (bruk punktum som desimaltegn). Skriv vanlig tekst (ingen HTML eller Markdown) i alle felt. Bruk bare typene som er nevnt i bestillingen.'
+      '«poeng» er et tall større enn 0 for alle deler unntatt passasjen (bruk punktum som desimaltegn). Skriveoppgaver (essay, matematisk og kjemisk essay, tegning og filopplasting) skal aldri ha 0 poeng. Skriv vanlig tekst (ingen HTML eller Markdown) i alle felt. Bruk bare typene som er nevnt i bestillingen.'
   )
   lines.push('```json\n' + schemaExample(spec.types, spec.composite) + '\n```')
 
