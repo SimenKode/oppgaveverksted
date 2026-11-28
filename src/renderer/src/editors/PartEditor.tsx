@@ -316,11 +316,17 @@ function ClozeEditor({ part, patch }: { part: ClozePart; patch: Patch<ClozePart>
         Tekst med felt{' '}
         <span className="muted small">
           {dropdown
-            ? 'Skriv riktig svar først, så de gale valgene, skilt med |: «Vann koker ved [[100|50|150]] °C.»'
-            : 'Skriv svaret i doble hakeparenteser: «Vann koker ved [[100]] °C.»'}
+            ? 'Skriv riktig svar først, så de gale valgene, skilt med |: «Vann koker ved [[100|50|150]] °C.» Eller marker et ord og trykk på svarfelt-knappen.'
+            : 'Skriv svaret i doble hakeparenteser: «Vann koker ved [[100]] °C.» Eller marker et ord og trykk på svarfelt-knappen.'}
         </span>
       </div>
-      <GrowText multiline value={part.text} onChange={(v) => patch((p) => void (p.text = v))} />
+      <RichText
+        value={part.text}
+        onChange={(v) => patch((p) => void (p.text = v))}
+        blanks={part.variant}
+        label="Tekst med felt"
+        placeholder={dropdown ? 'Vann koker ved [[100|50|150]] °C.' : 'Vann koker ved [[100]] °C.'}
+      />
       <div className="muted small">
         {slots.length} felt:{' '}
         {slots

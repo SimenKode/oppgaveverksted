@@ -1,16 +1,54 @@
 // Reading view: a task as the candidate sees it, with the answer key and
 // points kept clearly apart (they are only for the examiner).
-import type { ClassificationPart, ClozePart, ImageLabelPart, McqPart, Part, Task } from '@shared/model'
+import { useEffect, useRef, useState } from 'react'
+import type { ClassificationPart, ClozePart, ImageLabelPart, ImageRef, McqPart, Part, Task } from '@shared/model'
 import { clozeSlots, correctCount, labelPool, mcqStimulus, taskPoints } from '@shared/model'
-import { escapeHtml, toHtml } from '@shared/html'
+import { toHtml } from '@shared/html'
 import { describeScoring, fmt } from '@shared/scoring'
 import { typeLabel } from '../editors/PartEditor'
 import { renderMathInHtml } from '../lib/math'
+import { forDisplay } from '../lib/features'
 
-/** HTML from the project; the window's content security policy stops scripts, this keeps the markup tidy */
-function Html({ html, className }: { html: string; className?: string }) {
-  const clean = toHtml(html).replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, '')
-  return <div className={className ?? 'rich'} dangerouslySetInnerHTML={{ __html: renderMathInHtml(clean) }} />
+/**
+ * HTML from the project; the window's content security policy stops scripts,
+ * this keeps the markup tidy. Pictures stored in WISEflow need a WISEflow
+ * login, so one that does not load is replaced by its description.
+ */
+export function Html({ html, className }: { html: string; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const clean = forDisplay(toHtml(html).replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, ''))
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const swap = (img: HTMLImageElement) => {
+      const note = document.createElement('span')
+      note.className = 'img-missing'
+      const alt = img.getAttribute('alt')?.trim()
+      note.textContent = `Bildet${alt ? ` «${alt}»` : ''} ligger i WISEflow og vises bare der.`
+      img.replaceWith(note)
+    }
+    for (const img of el.querySelectorAll('img')) {
+      if (img.complete && img.naturalWidth === 0 && img.src) swap(img)
+      else img.addEventListener('error', () => swap(img), { once: true })
+    }
+  }, [clean])
+  return <div ref={ref} className={className ?? 'rich'} dangerouslySetInnerHTML={{ __html: renderMathInHtml(clean) }} />
+}
+
+/**
+ * A task picture. One stored in WISEflow needs a WISEflow login; then a box
+ * of the same shape says so, and the label boxes still sit where they belong.
+ */
+export function Picture({ img }: { img: ImageRef }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [img.src])
+  if (failed)
+    return (
+      <div className="img-missing block" style={{ aspectRatio: `${img.width || 4} / ${img.height || 3}`, width: Math.min(img.width || 600, 700) }}>
+        Bildet{img.alt ? ` «${img.alt}»` : ''} ligger i WISEflow og vises bare der.
+      </div>
+    )
+  return <img src={img.src} alt={img.alt} draggable={false} onError={() => setFailed(true)} />
 }
 
 const letter = (i: number) => String.fromCharCode(65 + i)
@@ -94,7 +132,7 @@ function CandidateView({ part }: { part: Part }) {
           <Html html={part.stimulus} />
           {part.image ? (
             <div className="drawing-frame">
-              <img src={part.image.src} alt={part.image.alt} />
+              <Picture img={part.image} />
             </div>
           ) : (
             <div className="answer-box tall">Tegneflate{part.imageDescription ? '' : ' uten bakgrunnsbilde'}</div>
@@ -169,18 +207,14 @@ function ClassificationView({ part }: { part: ClassificationPart }) {
   )
 }
 
-/** Cloze text with each blank shown as an empty box (or a drop-down) */
+/** Cloze text (plain or rich) with each blank shown as an empty box (or a drop-down) */
 function ClozeView({ part }: { part: ClozePart }) {
   let n = 0
-  const html = escapeHtml(part.text)
-    .replace(/\[\[(.+?)\]\]/g, () => {
-      n++
-      return part.variant === 'dropdown' ? `<span class="blank select">${n} ▾</span>` : `<span class="blank">${n}</span>`
-    })
-    .split(/\n{2,}/)
-    .map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`)
-    .join('')
-  return <div className="rich cloze-text" dangerouslySetInnerHTML={{ __html: html }} />
+  const html = toHtml(part.text).replace(/\[\[([\s\S]+?)\]\]/g, () => {
+    n++
+    return part.variant === 'dropdown' ? `<span class="blank select">${n} ▾</span>` : `<span class="blank">${n}</span>`
+  })
+  return <Html html={html} className="rich cloze-text" />
 }
 
 function ImageLabelView({ part }: { part: ImageLabelPart }) {
@@ -190,7 +224,7 @@ function ImageLabelView({ part }: { part: ImageLabelPart }) {
       <Html html={part.stimulus} />
       {part.image ? (
         <div className="label-image">
-          <img src={part.image.src} alt={part.image.alt} />
+          <Picture img={part.image} />
           {part.containers.map((c, i) => (
             <span key={c.id} className="label-spot" style={{ left: `${c.x}%`, top: `${c.y}%`, width: `${c.w}%`, height: `${c.h}%` }}>
               {i + 1}

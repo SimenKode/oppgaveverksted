@@ -21,7 +21,7 @@ import {
 } from 'docx'
 import type { ClassificationPart, ImageLabelPart, ImageRef, McqPart, Part, Project, Task } from '../model'
 import { TYPE_LABELS, clozeSlots, labelPool, mcqStimulus, projectPoints, taskPoints } from '../model'
-import { decodeEntities, htmlToText, toHtml } from '../html'
+import { decodeEntities, escapeHtml, flattenFeatures, htmlToText, looksLikeHtml, toHtml } from '../html'
 import { describeScoring, fmt } from '../scoring'
 import { decodeDataUrl, imageSize } from './dataurl'
 
@@ -80,7 +80,7 @@ function refImage(img: ImageRef | null): Block[] {
 
 /** Simple HTML (p, br, b/strong, i/em, u, sub, sup, ul/ol/li, img, table) → paragraphs */
 export function htmlToBlocks(html: string): Block[] {
-  const src = toHtml(html)
+  const src = flattenFeatures(toHtml(html))
   if (!src) return []
   const blocks: Block[] = []
   let runs: TextRun[] = []
@@ -292,13 +292,14 @@ function partBlocks(p: Part, withAnswers: boolean): Block[] {
     case 'cloze': {
       const slots = clozeSlots(p.text)
       let i = 0
-      const text = p.text.replace(/\[\[(.+?)\]\]/g, () => {
+      const enc = looksLikeHtml(p.text) ? escapeHtml : (x: string) => x
+      const text = p.text.replace(/\[\[([\s\S]+?)\]\]/g, () => {
         const s = slots[i++] ?? { answer: '', choices: [] }
         if (p.variant === 'dropdown') {
           const all = [...new Set([s.answer, ...s.choices])].sort((x, y) => x.localeCompare(y, 'nb'))
-          return `[${all.map((c) => (withAnswers && c === s.answer ? `${c} ✓` : c)).join(' / ')}]`
+          return enc(`[${all.map((c) => (withAnswers && c === s.answer ? `${c} ✓` : c)).join(' / ')}]`)
         }
-        return withAnswers ? `______ [${s.answer}]` : '______'
+        return enc(withAnswers ? `______ [${s.answer}]` : '______')
       })
       return [...htmlToBlocks(p.stimulus), ...htmlToBlocks(text)]
     }

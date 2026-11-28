@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { Picture } from '../components/TaskPreview'
 import { useRef, useState } from 'react'
 import type { ImageLabelPart } from '@shared/model'
 import { uid } from '@shared/model'
@@ -68,7 +69,7 @@ export function ImageLabelEditor({ part, patch }: { part: ImageLabelPart; patch:
           onPointerMove={onMove}
           onPointerUp={() => setDrag(null)}
         >
-          <img src={part.image.src} alt={part.image.alt} draggable={false} />
+          <Picture img={part.image} />
           {part.containers.map((c, i) => (
             <div
               key={c.id}

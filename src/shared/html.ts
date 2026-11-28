@@ -20,16 +20,53 @@ export const ALLOWED_TAGS = new Set([
 
 const MATHML = /^(math|mi|mn|mo|ms|mtext|mspace|mrow|mfrac|msqrt|mroot|mstyle|merror|mpadded|mphantom|mfenced|menclose|msub|msup|msubsup|munder|mover|munderover|mmultiscripts|mtable|mtr|mtd|mlabeledtr|semantics|annotation|annotation-xml)$/
 
-/** Attributes kept per tag; everything else (style, class, event handlers) is dropped */
+/** Attributes kept per tag; everything else (event handlers, unknown classes) is dropped */
 const ALLOWED_ATTRS: Record<string, string[]> = {
-  a: ['href', 'title'],
+  a: ['href', 'title', 'target', 'class'],
   img: ['src', 'alt', 'width', 'height', 'title'],
-  td: ['colspan', 'rowspan'],
-  th: ['colspan', 'rowspan', 'scope'],
+  span: ['style', 'class'],
+  table: ['class'],
+  td: ['colspan', 'rowspan', 'style'],
+  th: ['colspan', 'rowspan', 'scope', 'style'],
   col: ['span'],
   colgroup: ['span'],
   ol: ['start', 'type'],
   math: ['display', 'xmlns']
+}
+for (const t of ['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote']) ALLOWED_ATTRS[t] = ['style']
+
+/**
+ * Classes WISEflow's editor writes and needs back: table style, file
+ * resources (a link to a file uploaded in WISEflow) and Learnosity features
+ * such as pop-ups.
+ */
+const ALLOWED_CLASSES = new Set(['table', 'resource', 'learnosity-feature', 'lrn_cke_resourcewidget_a'])
+
+/** Inline styles WISEflow's toolbar writes: text colour and size on spans, alignment on blocks */
+const SPAN_STYLES = new Set(['color', 'font-size'])
+const BLOCK_STYLES = new Set(['text-align'])
+const SAFE_STYLE_VALUE = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z-]+|\d+(\.\d+)?(px|pt|em|rem|%))$/i
+
+/** Only the declarations WISEflow uses, written the way its editor writes them ("color:#ff0000;") */
+export function cleanStyle(style: string, tag: string): string {
+  const allowed = tag === 'span' ? SPAN_STYLES : BLOCK_STYLES
+  const out: string[] = []
+  for (const decl of decodeEntities(style).split(';')) {
+    const i = decl.indexOf(':')
+    if (i < 0) continue
+    const prop = decl.slice(0, i).trim().toLowerCase()
+    let value = decl.slice(i + 1).trim()
+    if (!allowed.has(prop) || !SAFE_STYLE_VALUE.test(value)) continue
+    if (prop === 'color') value = rgbToHex(value)
+    out.push(`${prop}:${value};`)
+  }
+  return out.join('')
+}
+
+function rgbToHex(v: string): string {
+  const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*1(?:\.0*)?\s*)?\)$/i.exec(v)
+  if (!m) return v
+  return '#' + [m[1], m[2], m[3]].map((x) => Math.min(255, Number(x)).toString(16).padStart(2, '0')).join('')
 }
 
 export function looksLikeHtml(s: string): boolean {
@@ -53,10 +90,19 @@ function safeUrl(u: string, tag: string): string | null {
   return null
 }
 
+const ATTR_RE = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g
+
+/** Attributes of one start tag, names in lower case and values as written (still entity-encoded) */
+export function parseAttrs(rest: string): [string, string][] {
+  return [...rest.matchAll(ATTR_RE)].map((a) => [a[1].toLowerCase(), a[3] ?? a[4] ?? a[5] ?? ''])
+}
+
 /**
  * Keep only markup WISEflow keeps: allowed tags with a few attributes. Other
  * tags are removed but their text stays; scripts and styles go entirely.
- * Works without a DOM, so it runs in tests and in the main process too.
+ * WISEflow's own markup (text colour, alignment, file resources, pop-ups)
+ * survives, so text pasted from WISEflow keeps it. Works without a DOM, so it
+ * runs in tests and in the main process too.
  */
 export function sanitizeHtml(html: string): string {
   let s = (html ?? '')
@@ -70,21 +116,92 @@ export function sanitizeHtml(html: string): string {
     if (!ALLOWED_TAGS.has(tag) && !MATHML.test(tag)) return ''
     if (close) return `</${tag}>`
     const keep = ALLOWED_ATTRS[tag] ?? []
+    const all = parseAttrs(rest)
+    const classes = (all.find(([n]) => n === 'class')?.[1] ?? '').split(/\s+/).filter((c) => ALLOWED_CLASSES.has(c))
+    // Pop-ups and file resources keep their data-* attributes; WISEflow needs them
+    const widget = tag === 'span' && (classes.includes('learnosity-feature') || classes.includes('resource'))
     const attrs: string[] = []
-    for (const a of rest.matchAll(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
-      const name = a[1].toLowerCase()
-      if (!keep.includes(name)) continue
-      let value = a[3] ?? a[4] ?? a[5] ?? ''
+    for (const [name, raw] of all) {
+      let value = raw
+      if (name.startsWith('data-')) {
+        if (!widget || !/^data-[a-z0-9_-]+$/.test(name)) continue
+      } else if (!keep.includes(name)) continue
       if (name === 'href' || name === 'src') {
         const ok = safeUrl(value, tag)
         if (!ok) continue
         value = ok
+      } else if (name === 'style') {
+        value = cleanStyle(value, tag)
+        if (!value) continue
+      } else if (name === 'class') {
+        if (!classes.length) continue
+        value = classes.join(' ')
+      } else if (name === 'target') {
+        if (value !== '_blank') continue
       }
       attrs.push(`${name}="${value.replace(/"/g, '&quot;')}"`)
     }
     return `<${tag}${attrs.length ? ' ' + attrs.join(' ') : ''}>`
   })
   return s.trim()
+}
+
+/**
+ * Leftovers from WISEflow's editor (CKEditor) that carry nothing: selection
+ * bookmarks, empty spans holding a zero-width space, and the text WISEflow
+ * writes where it could not draw a feature. Run on every field the program
+ * edits when a WISEflow export is opened.
+ */
+export function cleanEditorJunk(html: string): string {
+  if (!html) return html
+  return html
+    .replace(/<span\b[^>]*\bid=["']cke_bm_[^"']*["'][^>]*>(?:&nbsp;|\u00a0|\s)*<\/span>/gi, '')
+    .replace(/<span>(?:\u200b|&#8203;|&#x200b;|&ZeroWidthSpace;)*<\/span>/gi, '')
+    .replace(/<div class=["']lrn_clearfix["']>\s*Unknown Feature type\s*<\/div>/gi, '')
+}
+
+/**
+ * Inline styles cut down to what WISEflow writes (see cleanStyle). The
+ * browser's editor adds sizes and fonts when lines are joined; those go.
+ */
+export function normalizeStyles(html: string): string {
+  if (!html || !/\sstyle=/i.test(html)) return html
+  return html.replace(/<([a-zA-Z][a-zA-Z0-9]*)(\s[^>]*?)?\sstyle=(["'])([^"']*)\3([^>]*)>/g, (_m, tag: string, before = '', _q, style: string, after: string) => {
+    const t = tag.toLowerCase()
+    const clean = ALLOWED_ATTRS[t]?.includes('style') ? cleanStyle(style, t) : ''
+    return `<${tag}${before}${clean ? ` style="${clean}"` : ''}${after}>`
+  })
+}
+
+export interface Popup {
+  /** The text the candidate clicks */
+  text: string
+  /** What opens, as plain text */
+  content: string
+}
+
+/** A WISEflow pop-up from the attributes of its <span class="learnosity-feature" data-type="popup"> */
+export function popupFrom(attrs: [string, string][]): Popup | null {
+  const get = (n: string) => decodeEntities(attrs.find(([k]) => k === n)?.[1] ?? '')
+  if (get('data-type') !== 'popup') return null
+  return { text: get('data-display_text'), content: htmlToText(get('data-content')) }
+}
+
+const FEATURE_RE = /<span\b([^>]*\blearnosity-feature\b[^>]*)>([\s\S]*?)<\/span>/gi
+
+/**
+ * WISEflow features written as plain HTML, for places that are not WISEflow
+ * (Canvas, Word, Copilot): a pop-up becomes its text with the content in
+ * brackets, and an empty feature disappears.
+ */
+export function flattenFeatures(html: string): string {
+  if (!html || !/learnosity-feature/.test(html)) return html
+  return html.replace(FEATURE_RE, (_m, rest: string, inner: string) => {
+    const pop = popupFrom(parseAttrs(rest))
+    if (!pop) return inner
+    const content = pop.content ? ` (${escapeHtml(pop.content)})` : ''
+    return `<em>${escapeHtml(pop.text || 'Popup')}</em>${content}`
+  })
 }
 
 /** Plain text (with blank lines as paragraphs) → simple HTML. HTML passes through. */
@@ -135,7 +252,7 @@ export function decodeEntities(s: string): string {
 /** HTML → readable plain text (keeps paragraph and list structure) */
 export function htmlToText(html: string): string {
   if (!html) return ''
-  let s = html
+  let s = flattenFeatures(html)
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
     .replace(/<span[^>]*display:\s*none[^>]*>[\s\S]*?<\/span>/gi, '')
     .replace(/<img[^>]*alt="([^"]*)"[^>]*>/gi, (_m, alt: string) => (alt ? `[bilde: ${alt}]` : '[bilde]'))

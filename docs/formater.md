@@ -11,7 +11,7 @@ seksjoner og rører aldri eksisterende.
 
 ### Bekreftet mot ekte eksporter fra WISEflow
 
-Feltene under er sammenlignet med to JSON-eksporter fra WISEflow (27.11.2026):
+Feltene under er sammenlignet med to JSON-eksporter fra WISEflow (27.11.2026), og med en eksport med rik tekst i hvert felt (28.11.2026):
 
 | Type | Learnosity-type |
 | --- | --- |
@@ -38,54 +38,90 @@ Feltene under er sammenlignet med to JSON-eksporter fra WISEflow (27.11.2026):
 | --- | --- |
 | Merkelappbilde med rullgardin | `imageclozedropdown` |
 | Import av hele fila i WISEflow | Feltene er like eksportene, men selve importen er ikke prøvd. |
-| Bilder | Lagres som `data:`-URL i fila. Om WISEflow ikke godtar det, må bildene lastes opp på nytt etter import. |
+| Bilder | Nye bilder lagres som `data:`-URL i fila. Om WISEflow ikke godtar det, må bildene lastes opp på nytt etter import. Bilder fra WISEflow beholder adressen sin. |
 | `metadata.created_by` | Utelates, med mindre WISEflow-bruker-ID er satt i Innstillinger |
 
 ### Tekstfeltene i WISEflow
 
-WISEflow bruker tekstbyggeren til Learnosity. Tabellen bygger på Learnosity sitt eget
-skjema for spørsmålstypene (`questions.json`, versjon 2.228) og lista over tillatte
-HTML-tagger (`html.json`), begge i Learnosity sitt offentlige QTI-verktøy på GitHub,
-og på brukerhjelpen deres. Den er ikke prøvd mot en eksport med rikt innhold ennå (se
-under).
+Bekreftet mot en eksport fra WISEflow med så rik tekst som mulig i hvert felt
+(28.11.2026: merkelappbilde, tegning, kjemisk essay, filopplasting med passasje,
+matematisk essay og fyll ut med rullgardin), og mot HTML-en fra redigeringssiden.
+
+**Verktøylinja i WISEflow** (full tekstbygger): fet, kursiv, understreket, skriftfarge,
+understreket indikator, fjern formatering, skriftstørrelse, nummerert liste, punktliste,
+innrykk ut og inn, venstre-, midt-, høyre- og blokkjustering, lenke, fjern lenke, bilde,
+matematikk (LaTeX/MathML), tabell, blokksitat, spesialtegn, «Enkel funksjon» (popup),
+«Ressurs» (fil som lenke), ARIA-etikett, angre og gjør om, stiler og HTML-kildekode.
+Det er ingen knapp for senket og hevet skrift.
 
 | Felt | Hva WISEflow tar imot | Hos oss |
 | --- | --- | --- |
-| Oppgavetekst (`stimulus`), alle typer | Full tekstbygger: fet, kursiv, understreket, farge, skriftstørrelse, lister, innrykk, justering, lenke, bilde, formel, tabell, sitat, spesialtegn, overskrifter, lyd og video | Fet, kursiv, understreket, senket og hevet skrift, lister, overskrift, sitat, lenke, tabell, bilde, formel og spesialtegn |
-| Kommentar for forfattere (`instructor_stimulus`) | Full tekstbygger | Som oppgaveteksten (fasit og sensorveiledning) |
-| Passasje (`sharedpassage.content`) | Full tekstbygger, også MathML | Som oppgaveteksten |
+| Oppgavetekst (`stimulus`), alle typer | Full tekstbygger | Fet, kursiv, understreket, senket og hevet skrift, skriftfarge, lister, overskrift, sitat, justering, lenke, tabell, bilde, formel og spesialtegn. Popup og ressurser vises som låste brikker og blir med uendret |
+| Kommentar for forfattere (`instructor_stimulus`) | Full tekstbygger, også på passasjen | Som oppgaveteksten (fasit og sensorveiledning) |
+| Passasje (`sharedpassage.content`) | Full tekstbygger | Som oppgaveteksten |
 | Overskrift på passasje | Ren tekst | Ren tekst |
-| Svaralternativer i flervalg (`options[].label`) | HTML, også formler, bilder og tabeller | Kompakt felt: fet, kursiv, understreket, senket og hevet skrift, formel og spesialtegn |
+| Teksten i fyll inn (`template`) | Full tekstbygger med `{{response}}` for hvert felt | Samme tekstbygger, med `[[svar\|gale valg]]` for hvert felt og en knapp som gjør det markerte til et felt |
+| Valg i rullgardin (fyll inn og merkelappbilde) | Ren tekst | Ren tekst. Fasiten er strengene i `validation.valid_response.value` |
+| Svaralternativer i flervalg (`options[].label`) | HTML | Kompakt felt: fet, kursiv, understreket, senket og hevet skrift, formel og spesialtegn |
 | Begrunnelse per alternativ (`metadata.distractor_rationale_response_level`) | Tekstbygger, bare for forfattere | Følger med begge veier |
+| Forklaring på feil svar (`metadata.distractor_rationale`) | Tekstbygger (matematisk essay, rullgardin) | Redigeres ikke, men følger med uendret |
 | Elementer, kolonne- og radtitler i klassifisering, merkelapper | Enkel tekstbygger | Ren tekst |
-| Valg i rullgardin (fyll inn og merkelappbilde) | Ren tekst, ikke formler | Ren tekst |
-| Teksten i fyll inn (`template`) | Full tekstbygger med svarfelt | Ren tekst med `[[svar]]`. Formatering, tabeller og bilder i teksten går tapt ved import |
 | Vurderingsveiledning (`stimulus_review`) | Full tekstbygger | Redigeres ikke, men følger med uendret |
 
-Det som gjelder alle felt:
+#### Bekreftet
 
-- **Formler** skrives i LaTeX mellom `\(` og `\)` (i teksten) eller `\[` og `\]` (på egen
-  linje). WISEflow viser dem bare når spørsmålet har `is_math`. Programmet setter
-  `is_math` på alle spørsmål som har en formel, uansett felt. Formler vises med KaTeX
-  under feltet og i lesevisningen.
+- **Formler** står som `\(...\)` rett i teksten, uten innpakning. WISEflow setter
+  `is_math: true` på alle spørsmålstyper med formler, også tegning, merkelappbilde og
+  rullgardin. Programmet gjør det samme for alle felt.
+- **Bilder** lastet opp i WISEflow lagres som
+  `https://api.eu.wiseflow.io/link-signer/v1/static/…/images/<uuid>`, som `<img alt src>`
+  uten bredde og høyde. Bakgrunnen i tegning ligger i `image.source` (med `alt`, `width`,
+  `height`), bildet i merkelappbilde i `image.src` (med `width`, `height` og `title` som
+  bildetekst). Programmet leser `title` som alternativ tekst og skriver den tilbake. Bildene
+  krever innlogging i WISEflow, så programmet viser bildeteksten i stedet når bildet ikke
+  kan hentes.
+- **Skriftfarge** lagres som `<span style="color:#rrggbb;">`. Programmet skriver farge på
+  samme måte, og justering som `style="text-align:…"` på avsnittet (justering er ikke med
+  i eksporten, men er CKEditors vanlige form).
+- **Tabeller** får `class="table"`.
+- **Ressurs** (fil som lenke):
+  `<span class="resource"><a class="lrn_cke_resourcewidget_a" href="…/applications/<uuid>">filnavn</a></span>`,
+  noen ganger med `data-widget`, `data-file-name` og `target="_blank"`.
+- **Popup** («Enkel funksjon»): `<span class="learnosity-feature" data-type="popup"
+  data-display_text="…" data-content="…" data-image_url="…" data-simplefeature_id="…">`.
+  Kopieres popupen til et annet felt i WISEflow, mister den dataene og blir en tom
+  `span.learnosity-feature`, som WISEflow viser som «Unknown Feature type».
+- **Søppel fra CKEditor** som programmet vasker bort ved import: bokmerker
+  (`<span id="cke_bm_…">&nbsp;</span>`), tomme `<span>` med null-bredde-mellomrom og
+  `<div class="lrn_clearfix">Unknown Feature type</div>`.
+- **Andre felt som følger med uendret:** `photo_capture` på filopplasting, `symbols` på
+  matematisk og kjemisk essay (for eksempel `["algebra","units_si"]`),
+  `response_container.pointer` og `aria_labels` på merkelappbilde, `metadata.lexile`,
+  `metadata.flesch_kincaid` og `instructor_stimulus` på passasjen, og `labels` på seksjonen.
+- **Poenggivningen** i WISEflow er `partialMatch` med `allow_negative_scores: true` som
+  standard. Programmet bytter til manualens regler og sier fra.
+
+#### Det som gjelder alle felt
+
 - **Tillatte tagger:** a, abbr, blockquote, br, caption, code, col, colgroup, div, dl, dt,
   dd, em, figure, figcaption, h1–h6, hr, i, img, li, ol, p, pre, q, section, small, span,
-  strong, sub, sup, table, tbody, thead, tfoot, tr, td, th, u, ul og MathML. Gjennomstreking,
-  `font` og `style` er ikke med. Innlimt tekst fra Word og nettsider renses til denne lista,
-  og stiler fjernes.
+  strong, sub, sup, table, tbody, thead, tfoot, tr, td, th, u, ul og MathML. Innlimt tekst
+  fra Word og nettsider renses til denne lista. Av stiler beholdes bare farge og
+  skriftstørrelse på `span` og justering på avsnitt, og av klasser bare dem WISEflow bruker
+  (`table`, `resource`, `learnosity-feature`, `lrn_cke_resourcewidget_a`).
 - **Rundtur:** Ved import tar programmet vare på hele widgeten fra WISEflow. Ved eksport
   legges bare feltene programmet redigerer, over den. Det programmet ikke kjenner
-  (vurderingsveiledning, eksempelsvar, oppsett, tagger på seksjonen), kommer tilbake
-  uendret. Byttes typen, lages delen på nytt.
+  (vurderingsveiledning, eksempelsvar, oppsett, symbolgrupper, tagger på seksjonen),
+  kommer tilbake uendret. Byttes typen, lages delen på nytt.
+- **Utenfor WISEflow** (Canvas, Word og meldinger til Copilot) blir popup til teksten med
+  innholdet i parentes, og ressurser til vanlige lenker.
 
-Åpent til vi har en eksport med rikt innhold i hvert felt:
+#### Åpent
 
-- Om WISEflow bruker Learnosity sin standard verktøylinje, og om senket og hevet skrift
-  finnes der. Hva den enkle tekstbyggeren tillater (formler, bilder).
-- Hvor WISEflow lagrer opplastede bilder, og om `data:`-bilder overlever importen.
-- Hvilke attributter som overlever (`style`, `width`, `class`).
-- Nøyaktig hvordan formeleditoren lagrer formler, og om WISEflow setter `is_math` på flervalg.
-- Om alternativer pakkes i `<p>`, og om fasiten i klassifisering da også inneholder HTML.
+- Om WISEflow viser senket og hevet skrift (`sub`/`sup`) som programmet lager. Taggene er
+  tillatt, men verktøylinja har ingen knapp for dem.
+- Om `data:`-bilder overlever importen i WISEflow.
+- Hva den enkle tekstbyggeren (klassifisering, merkelapper) tillater.
 - Hvordan lyd og video lagres.
 
 ### Poenggivning

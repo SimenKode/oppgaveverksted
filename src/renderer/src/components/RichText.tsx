@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  Baseline,
   Bold,
+  Brackets,
   Heading,
   Image as ImageIcon,
   Italic,
@@ -13,20 +15,26 @@ import {
   Subscript,
   Superscript,
   Table,
+  TextAlignCenter,
+  TextAlignEnd,
+  TextAlignStart,
   TextQuote,
   Underline
 } from 'lucide-react'
-import { decodeEntities, escapeHtml, hasMath, looksLikeHtml, sanitizeHtml } from '@shared/html'
+import { decodeEntities, escapeHtml, hasMath, looksLikeHtml, normalizeStyles, sanitizeHtml } from '@shared/html'
 import { renderLatex, renderMathInHtml } from '../lib/math'
+import { forDisplay, forEditing, fromEditing } from '../lib/features'
 
 /**
  * Rich-text field with what WISEflow's editor offers in the same fields:
- * bold, italic, underline, sub/superscript, lists, heading, quote, link,
- * table, image, formula (LaTeX) and special characters. Stores HTML limited
+ * bold, italic, underline, sub/superscript, text colour, lists, heading,
+ * quote, alignment, link, table, image, formula (LaTeX) and special
+ * characters. WISEflow pop-ups and file resources show as locked chips. Stores HTML limited
  * to the tags WISEflow keeps; text without markup stays plain text. Pasted
  * formatting is kept, cleaned the same way.
  *
  * compact: a one-line field with a small toolbar (answer options).
+ * blanks: adds a button that turns the selection into a cloze blank.
  */
 export function RichText({
   value,
@@ -34,7 +42,9 @@ export function RichText({
   placeholder,
   minHeight = 60,
   allowImages = true,
-  compact = false
+  compact = false,
+  blanks,
+  label
 }: {
   value: string
   onChange: (html: string) => void
@@ -42,18 +52,21 @@ export function RichText({
   minHeight?: number
   allowImages?: boolean
   compact?: boolean
+  blanks?: 'text' | 'dropdown'
+  /** Accessible name of the editable area */
+  label?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const lastEmitted = useRef<string | null>(null)
   const saved = useRef<Range | null>(null)
-  const [pop, setPop] = useState<null | 'link' | 'table' | 'formula' | 'chars'>(null)
+  const [pop, setPop] = useState<null | 'link' | 'table' | 'formula' | 'chars' | 'color'>(null)
   const [focused, setFocused] = useState(false)
 
   // Only write into the DOM when the value changes from outside
   useEffect(() => {
     const el = ref.current
     if (!el || value === lastEmitted.current) return
-    if (looksLikeHtml(value ?? '')) el.innerHTML = value
+    if (looksLikeHtml(value ?? '')) el.innerHTML = forEditing(value)
     else el.textContent = value ?? ''
     lastEmitted.current = value
   }, [value])
@@ -61,7 +74,7 @@ export function RichText({
   const emit = () => {
     const el = ref.current
     if (!el) return
-    let html = el.innerHTML
+    let html = fromEditing(normalizeStyles(el.innerHTML))
     if (html === '<br>' || html === '<p><br></p>' || html === '<div><br></div>') html = ''
     // No markup left: store plain text (so "a < b" stays as typed)
     const out = looksLikeHtml(html) ? html : decodeEntities(html.replace(/&nbsp;/g, ' '))
@@ -91,6 +104,22 @@ export function RichText({
   }
   const insertHtml = (html: string) => cmd('insertHTML', html)
   const insertText = (text: string) => cmd('insertText', text)
+  /** Colour and alignment as inline styles, the way WISEflow's editor writes them */
+  const styled = (c: string, arg?: string) => {
+    restoreSelection()
+    document.execCommand('styleWithCSS', false, 'true')
+    document.execCommand(c, false, arg)
+    document.execCommand('styleWithCSS', false, 'false')
+    emit()
+    saveSelection()
+  }
+  /** The selected text becomes a blank: [[answer]] or [[answer|wrong choice]] */
+  const blank = () => {
+    restoreSelection()
+    const sel = window.getSelection()?.toString().trim() ?? ''
+    const answer = sel || 'svar'
+    insertText(blanks === 'dropdown' ? `[[${answer}|galt valg]]` : `[[${answer}]]`)
+  }
 
   async function image() {
     const img = await window.api.pickImage()
@@ -124,6 +153,7 @@ export function RichText({
           {btn('Understreket', <Underline size={size} />, () => cmd('underline'))}
           {btn('Senket skrift', <Subscript size={size} />, () => cmd('subscript'))}
           {btn('Hevet skrift', <Superscript size={size} />, () => cmd('superscript'))}
+          {!compact && btn('Skriftfarge', <Baseline size={size} />, () => setPop(pop === 'color' ? null : 'color'), pop === 'color')}
           {!compact && (
             <>
               <span className="sep" />
@@ -131,6 +161,9 @@ export function RichText({
               {btn('Nummerert liste', <ListOrdered size={size} />, () => cmd('insertOrderedList'))}
               {btn('Overskrift', <Heading size={size} />, () => toggleBlock('h3'))}
               {btn('Sitat', <TextQuote size={size} />, () => toggleBlock('blockquote'))}
+              {btn('Venstrejuster', <TextAlignStart size={size} />, () => styled('justifyLeft'))}
+              {btn('Midtstill', <TextAlignCenter size={size} />, () => styled('justifyCenter'))}
+              {btn('Høyrejuster', <TextAlignEnd size={size} />, () => styled('justifyRight'))}
               <span className="sep" />
               {btn('Lenke', <Link size={size} />, () => setPop(pop === 'link' ? null : 'link'), pop === 'link')}
               {btn('Tabell', <Table size={size} />, () => setPop(pop === 'table' ? null : 'table'), pop === 'table')}
@@ -139,6 +172,7 @@ export function RichText({
           )}
           {btn('Formel (LaTeX)', <Sigma size={size} />, () => setPop(pop === 'formula' ? null : 'formula'), pop === 'formula')}
           {btn('Spesialtegn', <Omega size={size} />, () => setPop(pop === 'chars' ? null : 'chars'), pop === 'chars')}
+          {blanks && btn(blanks === 'dropdown' ? 'Gjør det markerte til en rullgardin' : 'Gjør det markerte til et svarfelt', <Brackets size={size} />, blank)}
           <span className="sep" />
           {btn('Fjern formatering', <RemoveFormatting size={size} />, () => cmd('removeFormat'))}
         </div>
@@ -147,12 +181,24 @@ export function RichText({
       {pop === 'table' && <TablePop onClose={() => setPop(null)} onInsert={insertHtml} />}
       {pop === 'formula' && <FormulaPop onClose={() => setPop(null)} onInsert={insertText} />}
       {pop === 'chars' && <CharsPop onClose={() => setPop(null)} onInsert={insertText} />}
+      {pop === 'color' && (
+        <ColorPop
+          onClose={() => setPop(null)}
+          onPick={(c) => {
+            styled('foreColor', c)
+            setPop(null)
+          }}
+        />
+      )}
       <div
         ref={ref}
         className="rt-area"
         contentEditable
         suppressContentEditableWarning
         data-placeholder={placeholder}
+        role="textbox"
+        aria-multiline={!compact}
+        aria-label={label ?? placeholder}
         style={{ minHeight: compact ? undefined : minHeight }}
         onInput={emit}
         onFocus={() => setFocused(true)}
@@ -173,7 +219,7 @@ export function RichText({
       {hasMath(value ?? '') && (
         <div className="math-preview">
           <span className="muted small">Slik vises formlene:</span>
-          <div className="rich" dangerouslySetInnerHTML={{ __html: renderMathInHtml(looksLikeHtml(value) ? value : escapeHtml(value)) }} />
+          <div className="rich" dangerouslySetInnerHTML={{ __html: renderMathInHtml(looksLikeHtml(value) ? forDisplay(value) : escapeHtml(value)) }} />
         </div>
       )}
     </div>
@@ -311,6 +357,34 @@ function FormulaPop({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
           Sett inn
         </button>
       </div>
+    </Pop>
+  )
+}
+
+/** Colours from WISEflow's own palette, readable on white */
+const COLORS: [string, string][] = [
+  ['Svart', '#000000'],
+  ['Mørk grå', '#4d4d4d'],
+  ['Rød', '#c0392b'],
+  ['Oransje', '#d35400'],
+  ['Grønn', '#1e8449'],
+  ['Blå', '#1f5fa8'],
+  ['Mørk blå', '#1b2a6b'],
+  ['Lilla', '#7d3c98']
+]
+
+function ColorPop({ onClose, onPick }: { onClose: () => void; onPick: (color: string) => void }) {
+  return (
+    <Pop title="Skriftfarge" onClose={onClose}>
+      <div className="colors">
+        {COLORS.map(([name, c]) => (
+          <button type="button" key={c} onClick={() => onPick(c)} title={name} aria-label={name}>
+            <span className="swatch" style={{ background: c }} />
+            {name}
+          </button>
+        ))}
+      </div>
+      <p className="muted small">Marker teksten først. «Fjern formatering» tar bort fargen igjen.</p>
     </Pop>
   )
 }

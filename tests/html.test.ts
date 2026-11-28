@@ -17,7 +17,7 @@ describe('HTML as WISEflow keeps it', () => {
       '<img src="data:image/png;base64,AAA" alt="bilde" onerror="x()"><img src="file:///c:/x.png">'
     expect(sanitizeHtml(dirty)).toBe(
       '<p>Hei <strong>fet</strong> <em>kursiv</em> tekst</p><table><tr><td colspan="2">A</td></tr></table>' +
-        '<a>farlig</a> <a href="https://usn.no">trygg</a><img src="data:image/png;base64,AAA" alt="bilde"><img>'
+        '<a>farlig</a> <a href="https://usn.no" target="_blank">trygg</a><img src="data:image/png;base64,AAA" alt="bilde"><img>'
     )
   })
 

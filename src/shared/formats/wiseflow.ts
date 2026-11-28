@@ -3,11 +3,12 @@
 // Each item is one WISEflow section; definition.widgets gives the order of
 // its questions (widget_type "response") and features (passage).
 //
-// Field mapping that is confirmed by an export from WISEflow: mcq, longtextV2,
-// classification, imageclozeassociationV2, clozetext, association, sortlist.
-// Built from Learnosity's schema and not yet confirmed by a WISEflow round
-// trip: formulaessayV2, chemistryessayV2, drawing, fileupload,
-// imageclozedropdown, sharedpassage, instructor_stimulus. See docs/formater.md.
+// Field mapping confirmed by exports from WISEflow: mcq, longtextV2,
+// formulaessayV2, chemistryessayV2, classification, imageclozeassociationV2,
+// imageclozetext, clozetext, clozedropdown, drawing, fileupload,
+// sharedpassage, association, sortlist, and rich text in every field
+// (28.11.2026). Not yet confirmed: imageclozedropdown, and importing a file
+// made by the program. See docs/formater.md.
 
 import type {
   ClassificationPart,
@@ -25,7 +26,7 @@ import type {
   Task
 } from '../model'
 import { clozeBlanks, clozeSlots, clozeTemplate, labelPool, mcqStimulus, uid } from '../model'
-import { hasMath, htmlToText, snippet, toHtml } from '../html'
+import { cleanEditorJunk, escapeHtml, hasMath, htmlToText, looksLikeHtml, snippet, toHtml } from '../html'
 import { scoringFor } from '../scoring'
 
 type Json = Record<string, unknown>
@@ -93,6 +94,11 @@ function validation(p: Part, validResponse: unknown): Json {
 function imageSrc(img: ImageRef | null): Json | null {
   if (!img) return null
   return { src: img.src, width: img.width, height: img.height, alt: img.alt || '' }
+}
+
+/** Learnosity's answer fields: one per blank, in the order the blanks come */
+function slotTemplate(text: string): string {
+  return toHtml(clozeTemplate(text))
 }
 
 function extras(p: Part, data: Json): Json {
@@ -231,7 +237,7 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
         const data: Json = {
           type: 'clozedropdown',
           stimulus: toHtml(p.stimulus),
-          template: toHtml(clozeTemplate(p.text)),
+          template: slotTemplate(p.text),
           possible_responses: slots.map((s) => uniq([s.answer, ...s.choices])),
           response_container: { pointer: 'left' },
           shuffle_options: true,
@@ -245,7 +251,7 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
       const data: Json = {
         type: 'clozetext',
         stimulus: toHtml(p.stimulus),
-        template: toHtml(clozeTemplate(p.text)),
+        template: slotTemplate(p.text),
         case_sensitive: p.caseSensitive,
         validation: validation(p, clozeBlanks(p.text))
       }
@@ -281,8 +287,8 @@ export function partToLearnosity(p: Part): { type: string; widgetType: 'response
         heading: p.heading,
         content: toHtml(p.stimulus)
       }
-      if (/\\\(|\\\[|<math/.test(p.stimulus)) data.is_math = true
-      return { type: 'sharedpassage', widgetType: 'feature', data }
+      if (hasMath(p.stimulus)) data.is_math = true
+      return { type: 'sharedpassage', widgetType: 'feature', data: extras(p, data) }
     }
     case 'raw': {
       const w = p.widget as Json
@@ -303,6 +309,11 @@ function uniq(a: string[]): string[] {
 const REPLACED = new Set(['validation', 'image', 'options', 'possible_responses', 'response_positions', 'response_containers', 'template', 'stimulus', 'content'])
 /** Keys that belong to the program: if it leaves them out, the imported value goes too */
 const OWNED = ['instructor_stimulus']
+/**
+ * Settings the program only writes for new parts. The program does not edit
+ * them, so an imported value (symbol groups, toolbar, pointer side) wins.
+ */
+const DEFAULTS = new Set(['symbols', 'formatting_options', 'response_container', 'character_map', 'submit_over_limit', 'shuffle_options'])
 
 /**
  * Put the program's fields on top of the imported widget, so whatever it does
@@ -313,9 +324,20 @@ export function withOrigin(p: Part, type: string, data: Json): Json {
   if (!p.origin || p.origin.type !== type || p.type === 'raw') return data
   const out: Json = { ...p.origin.data }
   for (const k of OWNED) if (!(k in data)) delete out[k]
+  const plain = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x)
   for (const [k, v] of Object.entries(data)) {
     const old = out[k]
-    const plain = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x)
+    // Only parts whose shuffle the lecturer cannot set keep WISEflow's choice
+    if (DEFAULTS.has(k) && old !== undefined && !(k === 'shuffle_options' && p.type !== 'cloze')) continue
+    if (k === 'aria_labels' && Array.isArray(old) && Array.isArray(v) && old.length === v.length) continue
+    if (k === 'image' && plain(old) && plain(v)) {
+      // Same picture: keep what WISEflow stored about it (title, scale)
+      const o = old as Json
+      const n = v as Json
+      const same = (o.src ?? o.source) === (n.src ?? n.source)
+      out[k] = same ? { ...o, ...n } : v
+      continue
+    }
     out[k] = !REPLACED.has(k) && plain(old) && plain(v) ? { ...(old as Json), ...(v as Json) } : v
   }
   // Option rationales are the program's (they were read in on import)
@@ -375,7 +397,8 @@ export function taskToItem(t: Task, opts: WiseflowExportOptions = {}): Json {
     status: 'published',
     questions,
     features,
-    tags: o.tags ?? []
+    tags: o.tags ?? [],
+    ...(o.labels !== undefined ? { labels: o.labels } : {})
   }
 }
 
@@ -407,7 +430,21 @@ const arr = <T = unknown>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [
 
 function answerKeyOf(d: Json): string {
   const meta = (d.metadata as Json | undefined) ?? {}
-  return str(d.instructor_stimulus) || str(meta.author_comment) || str(meta.sample_answer)
+  return cleanEditorJunk(str(d.instructor_stimulus) || str(meta.author_comment) || str(meta.sample_answer))
+}
+
+/**
+ * WISEflow's template with {{response}} for each blank → our text with
+ * [[answer|wrong choices]]. Rich content (paragraphs, images, formulas,
+ * tables) stays as HTML; a template without markup becomes plain text.
+ */
+function templateToText(template: string, slot: (k: number) => string[]): string {
+  let i = 0
+  const html = cleanEditorJunk(template)
+    .replace(/<span[^>]*display:\s*none[^>]*>[\s\S]*?<\/span>/gi, '')
+    .trim()
+  if (!looksLikeHtml(html)) return htmlToText(html.replace(/\{\{response\}\}/g, () => `[[${slot(i++).join('|')}]]`))
+  return html.replace(/\{\{response\}\}/g, () => `[[${slot(i++).map(escapeHtml).join('|')}]]`)
 }
 
 function penaltyOf(d: Json): number | undefined {
@@ -437,14 +474,15 @@ function imageFrom(d: Json, key = 'image'): ImageRef | null {
   if (!im) return null
   const src = str(im.src || im.source)
   if (!src) return null
-  return { src, width: num(im.width, 800), height: num(im.height, 600), alt: str(im.alt) }
+  // Image labels keep the description in "title", drawings in "alt"
+  return { src, width: num(im.width, 800), height: num(im.height, 600), alt: str(im.alt) || str(im.title) }
 }
 
 export function widgetToPart(w: Json, warnings: string[], title: string): Part {
   const type = str(w.type)
   const d = ((w.data as Json | undefined) ?? {}) as Json
   const origin = { type, data: d, ...(w.metadata && typeof w.metadata === 'object' ? { metadata: w.metadata as Json } : {}) }
-  const base = { id: str(w.reference) || uid(), stimulus: str(d.stimulus), answerKey: answerKeyOf(d), origin }
+  const base = { id: str(w.reference) || uid(), stimulus: cleanEditorJunk(str(d.stimulus)), answerKey: answerKeyOf(d), origin }
   switch (type) {
     case 'mcq': {
       const opts = arr<Json>(d.options)
@@ -456,7 +494,7 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
         points: scoreOf(d),
         options: opts.map((o, i) => {
           const why = htmlToText(str(arr(((d.metadata as Json | undefined) ?? {}).distractor_rationale_response_level)[i]))
-          return { id: uid(), text: str(o.label), correct: correct.has(str(o.value)), ...(why ? { rationale: why } : {}) }
+          return { id: uid(), text: cleanEditorJunk(str(o.label)), correct: correct.has(str(o.value)), ...(why ? { rationale: why } : {}) }
         }),
         shuffle: d.shuffle_options === true,
         announceCorrectCount: /\(\d+ rette? svar\)/i.test(base.stimulus)
@@ -476,7 +514,8 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
         type: t,
         points: num(((d.validation as Json) ?? {}).max_score, 1),
         maxWords: d.show_word_limit === 'off' || max >= 10000 ? 0 : max,
-        showWordCount: d.show_word_count !== false
+        // WISEflow leaves the word count out of formula essays unless it is switched on
+        showWordCount: t === 'essay' ? d.show_word_count !== false : d.show_word_count === true
       }
       return part
     }
@@ -595,21 +634,17 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
     case 'clozedropdown': {
       const value = validValue(d).map(str)
       const choices = arr(d.possible_responses).map((c) => arr(c).map(str))
-      let i = 0
-      const template = str(d.template)
-        .replace(/<span[^>]*display:\s*none[^>]*>[\s\S]*?<\/span>/gi, '')
-        .replace(/\{\{response\}\}/g, () => {
-          const k = i++
-          const answer = value[k] && value[k] !== 'null' ? value[k] : ''
-          const wrong = (choices[k] ?? []).filter((c) => c !== answer)
-          return `[[${[answer, ...wrong].join('|')}]]`
-        })
+      const text = templateToText(str(d.template), (k) => {
+        const answer = value[k] && value[k] !== 'null' ? value[k] : ''
+        const wrong = (choices[k] ?? []).filter((c) => c !== answer)
+        return [answer, ...wrong]
+      })
       const part: ClozePart = {
         ...base,
         type: 'cloze',
         variant: 'dropdown',
         points: scoreOf(d),
-        text: htmlToText(template),
+        text,
         caseSensitive: false
       }
       if (value.some((v) => !v || v === 'null')) warnings.push(`«${title}»: rullgardinen mangler riktig svar i ett eller flere felt.`)
@@ -642,16 +677,12 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
     }
     case 'clozetext': {
       const answers = validValue(d).map(str)
-      let i = 0
-      const template = str(d.template)
-        .replace(/<span[^>]*display:\s*none[^>]*>[\s\S]*?<\/span>/gi, '')
-        .replace(/\{\{response\}\}/g, () => `[[${answers[i++] ?? ''}]]`)
       const part: ClozePart = {
         ...base,
         type: 'cloze',
         variant: 'text',
         points: scoreOf(d),
-        text: htmlToText(template),
+        text: templateToText(str(d.template), (k) => [answers[k] ?? '']),
         caseSensitive: d.case_sensitive === true
       }
       return part
@@ -684,7 +715,7 @@ export function widgetToPart(w: Json, warnings: string[], title: string): Part {
         type: 'passage',
         points: 0,
         heading: str(d.heading),
-        stimulus: str(d.content)
+        stimulus: cleanEditorJunk(str(d.content))
       }
       return part
     }
@@ -742,7 +773,7 @@ export function wiseflowToTasks(json: unknown): ImportResult {
     const m = title.match(/^(.+?)\s+-\s+/)
     // Item fields the program does not edit go back on export
     const origin: Json = {}
-    for (const k of ['tags', 'metadata', 'description', 'source', 'workflow', 'note']) if (item[k] !== undefined) origin[k] = item[k]
+    for (const k of ['tags', 'labels', 'metadata', 'description', 'source', 'workflow', 'note']) if (item[k] !== undefined) origin[k] = item[k]
     tasks.push({ id: str(item.reference) || uid(), title, topic: m ? m[1] : '', parts, origin })
   }
   return { tasks, warnings }

@@ -18,7 +18,7 @@ import type {
   Task
 } from '../model'
 import { TYPE_LABELS, labelPool, mcqStimulus, clozeSlots } from '../model'
-import { escapeHtml, htmlToText, looksLikeHtml, toHtml } from '../html'
+import { escapeHtml, flattenFeatures, htmlToText, looksLikeHtml, toHtml } from '../html'
 import { decodeDataUrl } from './dataurl'
 
 export interface QtiResult {
@@ -61,9 +61,9 @@ class Ctx {
     return String(this.next++)
   }
 
-  /** Move data: URLs in HTML into the zip and point the HTML at them */
+  /** Move data: URLs in HTML into the zip and point the HTML at them; WISEflow pop-ups become text */
   html(html: string): string {
-    return html.replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])(data:[^"']+)\2/gi, (_m, pre: string, q: string, src: string) => {
+    return flattenFeatures(html).replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])(data:[^"']+)\2/gi, (_m, pre: string, q: string, src: string) => {
       return `${pre}${q}${this.image(src)}${q}`
     })
   }
@@ -308,7 +308,7 @@ function buildPart(p: Part, ctx: Ctx): Built {
     }
     case 'raw': {
       const note = `<p><em>Denne delen (WISEflow-typen «${escapeHtml(p.learnosityType)}») kan ikke gjøres om til Canvas og er hoppet over.</em></p>`
-      return { type: 'text_only_question', points: 0, presentation: mat(note + toHtml(p.stimulus)), resprocessing: '' }
+      return { type: 'text_only_question', points: 0, presentation: mat(note + ctx.html(toHtml(p.stimulus))), resprocessing: '' }
     }
   }
 }

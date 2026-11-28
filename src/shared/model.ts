@@ -1,4 +1,4 @@
-import { toHtml } from './html'
+import { decodeEntities, looksLikeHtml, toHtml } from './html'
 
 // Core data model. Everything the program edits lives in a Project.
 // A Task is what WISEflow calls a section (one Learnosity item); it holds one
@@ -154,7 +154,10 @@ export interface ClozePart extends PartBase {
   variant: 'text' | 'dropdown'
   /**
    * Text where each blank is written [[answer]]. For the drop-down variant the
-   * wrong choices follow the answer: [[right|wrong 1|wrong 2]].
+   * wrong choices follow the answer: [[right|wrong 1|wrong 2]]. Plain text, or
+   * HTML like the question text (WISEflow's template is rich text with
+   * paragraphs, images, formulas and tables); inside HTML the answers are
+   * entity-encoded.
    */
   text: string
   caseSensitive: boolean
@@ -458,8 +461,11 @@ export function projectPoints(p: Project): number {
 
 /** Each blank in cloze text: the answer, and the wrong choices after "|" */
 export function clozeSlots(text: string): { answer: string; choices: string[] }[] {
-  return [...text.matchAll(/\[\[(.+?)\]\]/g)].map((m) => {
-    const [answer, ...rest] = m[1].split('|').map((x) => x.trim())
+  const html = looksLikeHtml(text)
+  return [...text.matchAll(/\[\[([\s\S]+?)\]\]/g)].map((m) => {
+    // In HTML the answer may hold markup the editor added, and entities
+    const inner = html ? decodeEntities(m[1].replace(/<[^>]*>/g, '')).replace(/\u00a0/g, ' ') : m[1]
+    const [answer, ...rest] = inner.split('|').map((x) => x.trim())
     return { answer: answer ?? '', choices: rest.filter(Boolean) }
   })
 }
@@ -471,7 +477,7 @@ export function clozeBlanks(text: string): string[] {
 
 /** Cloze text with blanks replaced, e.g. by "{{response}}" */
 export function clozeTemplate(text: string, replacement = '{{response}}'): string {
-  return text.replace(/\[\[(.+?)\]\]/g, replacement)
+  return text.replace(/\[\[([\s\S]+?)\]\]/g, replacement)
 }
 
 /** Answers for every container of an image-label part, plus distractors (drag pool) */

@@ -12,7 +12,7 @@ import type {
   Task
 } from '../model'
 import { clozeBlanks, mcqStimulus, newPart, uid } from '../model'
-import { htmlToText, toHtml } from '../html'
+import { htmlToText, looksLikeHtml, toHtml } from '../html'
 import { describeScoring } from '../scoring'
 
 export const AI_TYPE_NAMES: Record<Exclude<QuestionType, 'raw'>, string> = {
@@ -300,7 +300,7 @@ export function partToAi(p: Part): J | null {
     }
     case 'cloze':
       if (p.variant === 'dropdown') o.variant = 'rullgardin'
-      o.tekst = p.text
+      o.tekst = looksLikeHtml(p.text) ? htmlToText(p.text) : p.text
       break
     case 'imagelabel':
       o.variant = p.variant === 'drag' ? 'dra' : p.variant === 'dropdown' ? 'rullgardin' : 'skriv'
