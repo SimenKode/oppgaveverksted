@@ -78,7 +78,11 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Oppgaveverksted",
-      "artifactName": "Oppgaveverksted-${version}-oppsett.${ext}"
+      "artifactName": "Oppgaveverksted-${version}-oppsett.${ext}",
+      "installerLanguages": [
+        "nb_NO"
+      ],
+      "language": "1044"
     },
     "linux": {
       "target": [
