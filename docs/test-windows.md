@@ -6,11 +6,12 @@ Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
 
 ## Installasjon og oppstart
 
-- [ ] Zip: pakk ut og start `Oppgaveverksted.exe` som vanlig bruker. Ingen spørsmål om
-      administrator.
+- [x] Zip: pakk ut og start `Oppgaveverksted.exe` som vanlig bruker. Ingen spørsmål om
+      administrator (28.11.2026).
 - [ ] Installasjonsprogram (fra GitHub Actions): installer som vanlig bruker. Ingen
       UAC-spørsmål. Snarvei i Start-menyen og på skrivebordet.
-- [ ] Lukk og åpne programmet igjen: quizen er der fortsatt (autolagring).
+- [x] Lukk og åpne programmet igjen: prøven er der fortsatt (autolagring).
+- [x] Første oppstart med tom profil: velkomsten vises (28.11.2026).
 
 ## Kilder
 
@@ -31,6 +32,8 @@ Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
 - [x] Åtte vedlegg: sendes over to meldinger, Copilot leser alle (engelsk og norsk Copilot).
 - [x] Faglig godkjenning, «Revider med Copilot» og «Lag på nytt som en annen type» på valgte oppgaver
       (engelsk og norsk Copilot).
+- [x] Fri fordeling (4 oppgaver, 6 poeng) uten kilder: nøyaktig totalsum, skriveoppgaver over 0
+      poeng, ingen ekstra runde (28.11.2026, engelsk Copilot).
 - [ ] Copilot med jobbkonto (Microsoft 365 Copilot Chat): samme knappenavn og samme grense på filer?
 
 ## USN-oppsett
@@ -48,4 +51,7 @@ Sjekkliste for første runde i den virtuelle maskinen. Merk det som ikke virker.
 
 ## WISEflow-import
 
-- [ ] Åpne en JSON-eksport fra WISEflow i programmet. Oppgavene vises og kan redigeres.
+- [x] Åpne en JSON-eksport fra WISEflow i programmet. Oppgavene vises og kan redigeres
+      (28.11.2026, syntetisk eksport med rikt innhold i hvert felt).
+- [x] Eksporter den tilbake til WISEflow-JSON: alle felt fra WISEflow er med, malen i
+      rullgardin har `{{response}}`, popup og ressurser er med (28.11.2026).
